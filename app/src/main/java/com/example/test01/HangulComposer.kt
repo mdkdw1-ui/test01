@@ -60,7 +60,7 @@ val c = CHO.indexOf(cho)
 val v = JUNG.indexOf(jung)
 val t = if (jong == '\u0000') 0 else JONG.indexOf(jong)
 if (c < 0 || v < 0 || t < 0) return cho
-return (0xAC00 + c * 21 * 28 + v * 28 + t)
+return (0xAC00 + c * 21 * 28 + v * 28 + t).toChar()
 }
 }
 
