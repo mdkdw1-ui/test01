@@ -20,8 +20,8 @@ android {
         applicationId = "com.example.test01"
         minSdk = 24
         targetSdk = 34
-        versionCode = 111
-        versionName = "1.11"
+        versionCode = 112
+        versionName = "1.12"
     }
 
     signingConfigs {
