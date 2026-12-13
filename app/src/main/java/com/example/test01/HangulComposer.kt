@@ -38,7 +38,8 @@ private val COMPOUND_JONGSEONG = mapOf(
 "ㄹㅌ" to "ㄾ",
 "ㄹㅍ" to "ㄿ",
 "ㄹㅎ" to "ㅀ",
-"ㅂㅅ" to "ㅄ"
+"ㅂㅅ" to "ㅄ",
+"ㅅㅅ" to "ㅆ"
 )
 
 private val SPLIT_JONGSEONG = mapOf(
@@ -53,6 +54,10 @@ private val SPLIT_JONGSEONG = mapOf(
 "ㄿ" to ("ㄹ" to "ㅍ"),
 "ㅀ" to ("ㄹ" to "ㅎ"),
 "ㅄ" to ("ㅂ" to "ㅅ")
+)
+
+private val DOUBLE_CONSONANTS = mapOf(
+"ㄱ" to "ㄲ", "ㄷ" to "ㄸ", "ㅂ" to "ㅃ", "ㅅ" to "ㅆ", "ㅈ" to "ㅉ"
 )
 
 fun isConsonant(c: Char): Boolean = CHOSEONG.contains(c)
@@ -124,6 +129,8 @@ if (combined != null) prefix + compose(cho, jung, combined)
 else current + c
 }
 }
+} else if (isConsonant(last) && last == c && DOUBLE_CONSONANTS.containsKey(last.toString())) {
+return prefix + DOUBLE_CONSONANTS[last.toString()]
 } else if (isConsonant(last) && isVowel(c)) {
 return prefix + compose(last.toString(), c.toString())
 } else if (isVowel(last) && isVowel(c)) {
