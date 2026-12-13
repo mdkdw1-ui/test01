@@ -21,10 +21,11 @@ class SimpleImeService : InputMethodService() {
     private var composing = ""
     private val mainHandler = Handler(Looper.getMainLooper())
 
+    // 모음은 단모음만 둡니다. ㅑ=ㅣ+ㅏ, ㅕ=ㅣ+ㅓ, ㅛ=ㅣ+ㅗ, ㅠ=ㅣ+ㅜ 조합으로 입력합니다.
     private val koRows = listOf(
-        listOf("ㅂ", "ㅈ", "ㄷ", "ㄱ", "ㅅ", "ㅛ", "ㅕ", "ㅑ", "ㅐ", "ㅔ"),
+        listOf("ㅂ", "ㅈ", "ㄷ", "ㄱ", "ㅅ", "ㅐ", "ㅔ"),
         listOf("ㅁ", "ㄴ", "ㅇ", "ㄹ", "ㅎ", "ㅗ", "ㅓ", "ㅏ", "ㅣ"),
-        listOf("⇧", "ㅋ", "ㅌ", "ㅊ", "ㅍ", "ㅠ", "ㅜ", "ㅡ", "⌫")
+        listOf("⇧", "ㅋ", "ㅌ", "ㅊ", "ㅍ", "ㅜ", "ㅡ", "⌫")
     )
     private val koShift = mapOf(
         "ㅂ" to "ㅃ", "ㅈ" to "ㅉ", "ㄷ" to "ㄸ", "ㄱ" to "ㄲ", "ㅅ" to "ㅆ",
