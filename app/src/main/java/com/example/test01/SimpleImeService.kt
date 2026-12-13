@@ -38,6 +38,7 @@ class SimpleImeService : InputMethodService() {
     private var clipboardMode = false
     private var punctuationMode = false
     private var composing = ""
+    private val pressHistory = mutableListOf<String>()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var backspaceRepeating = false
     private var speechRecognizer: SpeechRecognizer? = null
@@ -104,8 +105,8 @@ class SimpleImeService : InputMethodService() {
                 // ㅋ줄은 이전 위치 그대로, 백스페이스만 오른쪽 끝에 붙입니다.
                 root.addView(
                     keyRow(
-                        koRows[2].dropLast(1) + listOf("⌫"),
-                        weights = listOf(1f, 1f, 1f, 1f, 1f, 1f, 1.5f),
+                        koRows[2].dropLast(1) + listOf("", "⌫"),
+                        weights = listOf(1f, 1f, 1f, 1f, 1f, 1f, 0.5f, 1f),
                         heightDp = 54,
                         gridUnits = 8,
                         leftSpacer = 0.5f
@@ -172,6 +173,14 @@ class SimpleImeService : InputMethodService() {
                 shiftOn && korean && koShift.containsKey(key) -> koShift[key]!!
                 shiftOn && !korean && key.length == 1 -> key.uppercase()
                 else -> key
+            }
+            if (key.isEmpty()) {
+                rowView.addView(View(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.MATCH_PARENT, weight
+                    )
+                })
+                return@forEachIndexed
             }
             val btn = Button(this).apply {
                 text = label
@@ -429,6 +438,7 @@ class SimpleImeService : InputMethodService() {
                     !korean && shiftOn -> key.uppercase()
                     else -> key
                 }
+                if (korean) pressHistory.add(input)
                 composing = if (korean) {
                     HangulComposer.append(composing, input)
                 } else {
@@ -450,6 +460,9 @@ class SimpleImeService : InputMethodService() {
             return
         }
         composing = dropLastJamo(composing)
+        if (pressHistory.isNotEmpty()) {
+            pressHistory.removeAt(pressHistory.lastIndex)
+        }
         ic.setComposingText(composing, 1)
     }
 
@@ -472,15 +485,20 @@ class SimpleImeService : InputMethodService() {
     private fun finishComposing() {
         val ic = currentInputConnection ?: return
         if (composing.isNotEmpty()) {
-            ic.commitText(TypoCorrector.correct(composing), 1)
+            ic.commitText(
+                TypoCorrector.correctWithPresses(composing, pressHistory), 1
+            )
             composing = ""
         }
+        pressHistory.clear()
     }
 
     private fun commitWordWithSpace() {
         val ic = currentInputConnection ?: return
         val word = composing
         composing = ""
+        val presses = pressHistory.toList()
+        pressHistory.clear()
         if (word.isEmpty()) {
             ic.commitText(" ", 1)
             return
@@ -493,7 +511,7 @@ class SimpleImeService : InputMethodService() {
             ic.commitText("$word ", 1)
             thread {
                 val corrected = AiCorrector.correct(word, endpoint, apiKey, model)
-                    ?: TypoCorrector.correct(word)
+                    ?: TypoCorrector.correctWithPresses(word, presses)
                 if (corrected != word) {
                     mainHandler.post {
                         val conn = currentInputConnection ?: return@post
@@ -503,7 +521,7 @@ class SimpleImeService : InputMethodService() {
                 }
             }
         } else {
-            ic.commitText(TypoCorrector.correct(word) + " ", 1)
+            ic.commitText(TypoCorrector.correctWithPresses(word, presses) + " ", 1)
         }
     }
 
