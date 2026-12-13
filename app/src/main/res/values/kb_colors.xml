@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?><resources> <color name="kb_bg_start">#0B1120</color> <color name="kb_bg_end">#1A1B3A</color>
+
+<color name="kb_gold">#D4AF37</color>
+<color name="kb_gold_light">#F5D76E</color>
+
+<color name="kb_key_bg">#1E293B</color>
+<color name="kb_key_border">#3B4A6B</color>
+
+<color name="kb_key_vowel_bg">#2A1B4A</color>
+<color name="kb_key_vowel_border">#7C5CBF</color>
+
+<color name="kb_key_special_bg">#4A2545</color>
+<color name="kb_key_special_border">#B0699F</color>
+
+<color name="kb_text_primary">#F8FAFC</color>
+<color name="kb_text_secondary">#94A3B8</color>
+<color name="kb_key_text">#E5E7EB</color>
+<color name="kb_vowel_text">#F5D76E</color>
+
+<color name="kb_ripple">#55D4AF37</color>
+<color name="kb_edit_bg">#131A2E</color>
+<color name="kb_edit_border">#D4AF37</color>
+</resources>
