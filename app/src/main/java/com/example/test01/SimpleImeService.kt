@@ -50,9 +50,9 @@ class SimpleImeService : InputMethodService() {
         listOf("⇧", "z", "x", "c", "v", "b", "n", "m", "⌫")
     )
     private val symbolRows = listOf(
-        listOf("!", "?", "@", "#", "$", "%", "^", "&", "*", "(", ")"),
-        listOf("-", "_", "=", "+", "[", "]", "{", "}", ";", ":", "'"),
-        listOf("\"", "/", "\\", "|", "<", ">", "~", "`", "₩", "⌫")
+        listOf("!", "?", "@", "#", "$", "%", "^", "&", "*", "("),
+        listOf(")", "-", "_", "=", "+", "[", "]", "{", "}", ";"),
+        listOf(":", "'", "\"", "/", "\\", "|", "<", ">", "~", "⌫")
     )
 
     override fun onCreateInputView(): View {
@@ -70,47 +70,35 @@ class SimpleImeService : InputMethodService() {
             setPadding(4, 4, 4, 4)
         }
         root.addView(keyRow(numberRow, heightDp = 44))
-        val rows = when {
-            symbolMode -> symbolRows
-            korean -> koRows
-            else -> enRows
-        }
-        // 빈 공간을 기능 키로 채웁니다: 첫 줄 양쪽 한/영·클립보드, 셋째 줄 양쪽 ?!·AI
-        rows.forEachIndexed { index, row ->
-            when {
-                symbolMode -> root.addView(keyRow(row))
-                index == 0 -> root.addView(
+        when {
+            symbolMode -> {
+                symbolRows.forEach { row -> root.addView(keyRow(row)) }
+                root.addView(
                     keyRow(
-                        listOf("한/영") + row + listOf("📋"),
-                        weights = listOf(1.5f) + List(row.size) { 1f } + listOf(1.5f)
+                        listOf("?!", " ", "⏎"),
+                        weights = listOf(1f, 8f, 1f)
                     )
                 )
-                index == 1 && row.size < 10 -> root.addView(
-                    keyRow(row + listOf("AI"), weights = List(row.size + 1) { 1f })
-                )
-                index == 2 -> root.addView(
-                    keyRow(
-                        listOf("?!") + row,
-                        weights = List(row.size + 1) { 1f }
-                    )
-                )
-                else -> root.addView(keyRow(row))
             }
-        }
-        if (!korean && !symbolMode) {
-            root.addView(
-                keyRow(
-                    listOf("한/영", ",", " ", ".", "📋", "⏎"),
-                    weights = listOf(1.5f, 1f, 3.5f, 1f, 1f, 2f)
+            korean -> {
+                root.addView(keyRow(listOf("한/영") + koRows[0] + listOf("📋", "AI")))
+                root.addView(keyRow(koRows[1] + listOf("?!")))
+                root.addView(keyRow(koRows[2].dropLast(1) + listOf(",", ".", "⌫")))
+                root.addView(
+                    keyRow(listOf(" ", "⏎"), weights = listOf(9f, 1f))
                 )
-            )
-        } else {
-            root.addView(
-                keyRow(
-                    listOf(",", " ", ".", "⏎"),
-                    weights = listOf(1.5f, 5f, 1.5f, 2f)
+            }
+            else -> {
+                root.addView(keyRow(enRows[0]))
+                root.addView(keyRow(enRows[1] + listOf("?!")))
+                root.addView(keyRow(enRows[2].dropLast(1) + listOf(".", "⌫")))
+                root.addView(
+                    keyRow(
+                        listOf("한/영", "📋", "AI", " ", ",", "⏎"),
+                        weights = listOf(1f, 1f, 1f, 5f, 1f, 1f)
+                    )
                 )
-            )
+            }
         }
         return root
     }
@@ -260,6 +248,27 @@ class SimpleImeService : InputMethodService() {
         composing = ""
         clipboardMode = false
         setInputView(onCreateInputView())
+    }
+
+    override fun onUpdateSelection(
+        oldSelStart: Int,
+        oldSelEnd: Int,
+        newSelStart: Int,
+        newSelEnd: Int,
+        candidatesStart: Int,
+        candidatesEnd: Int
+    ) {
+        super.onUpdateSelection(
+            oldSelStart, oldSelEnd, newSelStart, newSelEnd,
+            candidatesStart, candidatesEnd
+        )
+        // 커서를 다른 곳으로 옮기면 조합을 확정해, 백스페이스가 옮긴 곳에서 동작하게 합니다.
+        if (composing.isNotEmpty() && candidatesStart >= 0 &&
+            (newSelStart < candidatesStart || newSelStart > candidatesEnd)
+        ) {
+            currentInputConnection?.finishComposingText()
+            composing = ""
+        }
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
