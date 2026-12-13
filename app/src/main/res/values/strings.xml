@@ -1,6 +1,6 @@
 <resources>
-    <string name="app_name">Test01</string>
-    <string name="ime_name">Test01 키보드</string>
+    <string name="app_name">오타없는 키보드</string>
+    <string name="ime_name">오타없는 키보드</string>
     <string name="subtype_en_us">English (US)</string>
     <string name="ime_info">아래 버튼으로 Test01 키보드를 활성화한 뒤, 다른 앱의 입력창에서 키보드를 Test01로 선택하세요. 한/영 키로 전환하고, 스페이스를 누르면 오타가 교정됩니다.</string>
     <string name="btn_enable">1) 키보드 활성화 (설정 열기)</string>
