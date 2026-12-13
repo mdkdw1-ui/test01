@@ -99,9 +99,16 @@ class SimpleImeService : InputMethodService() {
                 root.addView(bottomRow())
             }
             korean -> {
-                root.addView(keyRow(koRows[0]))
-                root.addView(keyRow(koRows[1]))
-                root.addView(keyRow(koRows[2], stagger = 1))
+                root.addView(keyRow(koRows[0], heightDp = 64))
+                root.addView(keyRow(koRows[1], heightDp = 64))
+                // 셋째 줄은 왼쪽 한 칸 비우고 백스페이스를 맨 오른쪽에 둡니다.
+                root.addView(
+                    keyRow(
+                        listOf(" ") + koRows[2],
+                        weights = listOf(1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f),
+                        heightDp = 64
+                    )
+                )
                 root.addView(bottomRow())
             }
             else -> {
@@ -148,6 +155,7 @@ class SimpleImeService : InputMethodService() {
         }
         keys.forEachIndexed { index, key ->
             val label = when {
+                key == " " && weights != null && weights.size == 8 -> ""
                 key == " " -> "space"
                 key == "?!" -> if (symbolMode) "한글" else "!#1"
                 key == "AI" -> if (aiEnabled()) "AI ON" else "AI OFF"
