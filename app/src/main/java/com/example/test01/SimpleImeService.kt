@@ -101,8 +101,16 @@ class SimpleImeService : InputMethodService() {
             korean -> {
                 root.addView(keyRow(koRows[0], heightDp = 54, gridUnits = 8))
                 root.addView(keyRow(koRows[1], heightDp = 54, gridUnits = 8))
-                // 셋째 줄 7칸은 양쪽 반 칸씩 비워 위 줄과 같은 크기로 지그재그
-                root.addView(keyRow(koRows[2], heightDp = 54, gridUnits = 8))
+                // 셋째 줄은 왼쪽 한 칸 비워 백스페이스를 맨 오른쪽 끝에 둡니다.
+                root.addView(
+                    keyRow(
+                        koRows[2],
+                        weights = List(7) { 1f },
+                        heightDp = 54,
+                        gridUnits = 8,
+                        leftSpacer = 1f
+                    )
+                )
                 root.addView(bottomRow())
             }
             else -> {
@@ -126,7 +134,8 @@ class SimpleImeService : InputMethodService() {
         weights: List<Float>? = null,
         heightDp: Int = 56,
         stagger: Int = -1,
-        gridUnits: Int = 10
+        gridUnits: Int = 10,
+        leftSpacer: Float = -1f
     ): LinearLayout {
         val rowView = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -134,7 +143,13 @@ class SimpleImeService : InputMethodService() {
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(heightDp)
             )
         }
-        if (stagger >= 0 && stagger % 2 == 1) {
+        if (leftSpacer >= 0f) {
+            rowView.addView(View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.MATCH_PARENT, leftSpacer
+                )
+            })
+        } else if (stagger >= 0 && stagger % 2 == 1) {
             rowView.addView(View(this).apply {
                 layoutParams = LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.MATCH_PARENT, 0.5f
