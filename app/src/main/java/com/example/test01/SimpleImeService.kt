@@ -74,9 +74,9 @@ class SimpleImeService : InputMethodService() {
             )
             setPadding(4, 4, 4, 4)
         }
+        root.addView(keyRow(numberRow, heightDp = 44, stagger = 0))
         when {
             symbolMode -> {
-                root.addView(keyRow(numberRow, stagger = 0))
                 symbolRows.take(2).forEachIndexed { index, row ->
                     root.addView(keyRow(row, stagger = index + 1))
                 }
@@ -88,15 +88,15 @@ class SimpleImeService : InputMethodService() {
                 )
             }
             korean -> {
-                root.addView(keyRow(koRows[0] + listOf("AI", "₩", "📋"), stagger = 0))
-                root.addView(keyRow(koRows[1] + listOf("`"), stagger = 1))
                 root.addView(
-                    keyRow(koRows[2].dropLast(1) + listOf("-", "?!", "⌫"), stagger = 2)
+                    keyRow(listOf("한/영") + koRows[0] + listOf("📋", "AI"), stagger = 1)
                 )
+                root.addView(keyRow(koRows[1] + listOf("⏎"), stagger = 2))
                 root.addView(
                     keyRow(
-                        listOf("한/영", " ", ".", "⏎"),
-                        weights = listOf(1f, 7f, 1f, 1f)
+                        listOf("ㅋ", "ㅌ", "ㅊ", " ", ".", "ㅍ", "ㅜ", "ㅡ", "⌫"),
+                        weights = listOf(1f, 1f, 1f, 2f, 1f, 1f, 1f, 1f, 1f),
+                        stagger = 3
                     )
                 )
             }
