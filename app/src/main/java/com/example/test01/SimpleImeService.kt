@@ -7,7 +7,13 @@ import android.inputmethodservice.InputMethodService
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.content.Intent
+import android.os.Bundle
 import android.os.Handler
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.widget.Toast
 import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -34,12 +40,22 @@ class SimpleImeService : InputMethodService() {
     private var composing = ""
     private val mainHandler = Handler(Looper.getMainLooper())
     private var backspaceRepeating = false
+    private var speechRecognizer: SpeechRecognizer? = null
 
     private val numberRow = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
     private val koRows = listOf(
-        listOf("ㅂ", "ㅈ", "ㄷ", "ㄱ", "ㅅ", "ㅐ", "ㅔ"),
-        listOf("ㅁ", "ㄴ", "ㅇ", "ㄹ", "ㅎ", "ㅗ", "ㅓ", "ㅏ", "ㅣ"),
-        listOf("⇧", "ㅋ", "ㅌ", "ㅊ", "ㅍ", "ㅜ", "ㅡ", "⌫")
+        listOf("ㅂ", "ㅈ", "ㄷ", "ㄱ", "ㅅ", "ㅗ", "ㅐ", "ㅔ"),
+        listOf("ㅁ", "ㄴ", "ㅇ", "ㄹ", "ㅎ", "ㅓ", "ㅏ", "ㅣ"),
+        listOf("ㅋ", "ㅌ", "ㅊ", "ㅍ", "ㅜ", "ㅡ", "⌫")
+    )
+    // 길게 누르면 나오는 기호 (사진의 작은 표시)
+    private val longPressSymbols = mapOf(
+        "ㅂ" to "+", "ㅈ" to "×", "ㄷ" to "÷", "ㄱ" to "=", "ㅅ" to "/",
+        "ㅗ" to "-", "ㅐ" to "(", "ㅔ" to ")",
+        "ㅁ" to "!", "ㄴ" to "@", "ㅇ" to "#", "ㄹ" to "₩", "ㅎ" to "%",
+        "ㅓ" to "&", "ㅏ" to "*", "ㅣ" to "-",
+        "ㅋ" to "'", "ㅌ" to "\"", "ㅊ" to ":", "ㅍ" to ";",
+        "ㅜ" to ",", "ㅡ" to "?"
     )
     private val koShift = mapOf(
         "ㅂ" to "ㅃ", "ㅈ" to "ㅉ", "ㄷ" to "ㄸ", "ㄱ" to "ㄲ", "ㅅ" to "ㅆ",
@@ -80,41 +96,29 @@ class SimpleImeService : InputMethodService() {
                 symbolRows.take(2).forEachIndexed { index, row ->
                     root.addView(keyRow(row, stagger = index + 1))
                 }
-                root.addView(
-                    keyRow(
-                        listOf("한/영", " ", ".", "⏎"),
-                        weights = listOf(1f, 7f, 1f, 1f)
-                    )
-                )
+                root.addView(bottomRow())
             }
             korean -> {
-                // ₩·- 키 없이 빈 공간으로 지그재그를 만듭니다.
-                root.addView(keyRow(koRows[0] + listOf("📋", "AI"), stagger = 1))
-                root.addView(keyRow(koRows[1], stagger = 2))
-                root.addView(
-                    keyRow(koRows[2].dropLast(1) + listOf("?!", "⌫"), stagger = 3)
-                )
-                root.addView(
-                    keyRow(
-                        listOf("한/영", " ", ".", "⏎"),
-                        weights = listOf(1f, 7f, 1f, 1f)
-                    )
-                )
+                root.addView(keyRow(koRows[0]))
+                root.addView(keyRow(koRows[1]))
+                root.addView(keyRow(koRows[2], stagger = 1))
+                root.addView(bottomRow())
             }
             else -> {
                 root.addView(keyRow(enRows[0], stagger = 0))
                 root.addView(keyRow(enRows[1] + listOf("?!"), stagger = 1))
                 root.addView(keyRow(enRows[2], stagger = 2))
-                root.addView(
-                    keyRow(
-                        listOf("📋", "AI", "한/영", " ", ".", "⏎"),
-                        weights = listOf(1f, 1f, 1f, 5f, 1f, 1f)
-                    )
-                )
+                root.addView(bottomRow())
             }
         }
         return root
     }
+
+    /** 아래 줄: 한글/영어/기호 모두 같은 위치 */
+    private fun bottomRow(): LinearLayout = keyRow(
+        listOf("?!", "한/영", "📋", " ", ".", "🎤", "⏎"),
+        weights = listOf(1f, 1f, 1f, 3f, 1f, 1f, 1f)
+    )
 
     private fun keyRow(
         keys: List<String>,
@@ -145,7 +149,7 @@ class SimpleImeService : InputMethodService() {
         keys.forEachIndexed { index, key ->
             val label = when {
                 key == " " -> "space"
-                key == "?!" -> if (symbolMode) "한글" else "?!"
+                key == "?!" -> if (symbolMode) "한글" else "!#1"
                 key == "AI" -> if (aiEnabled()) "AI ON" else "AI OFF"
                 shiftOn && korean && koShift.containsKey(key) -> koShift[key]!!
                 shiftOn && !korean && key.length == 1 -> key.uppercase()
@@ -171,6 +175,14 @@ class SimpleImeService : InputMethodService() {
                         finishComposing()
                         punctuationMode = true
                         setInputView(onCreateInputView())
+                        true
+                    }
+                }
+                longPressSymbols[key]?.let { symbol ->
+                    btn.setOnLongClickListener {
+                        vibrate()
+                        finishComposing()
+                        currentInputConnection?.commitText(symbol, 1)
                         true
                     }
                 }
@@ -339,6 +351,7 @@ class SimpleImeService : InputMethodService() {
                 symbolMode = !symbolMode
                 setInputView(onCreateInputView())
             }
+            "🎤" -> startVoiceInput()
             "📋" -> {
                 finishComposing()
                 clipboardMode = true
@@ -520,6 +533,63 @@ class SimpleImeService : InputMethodService() {
             }
         })
         return root
+    }
+
+    // ---------- 음성 인식 ----------
+
+    private fun startVoiceInput() {
+        finishComposing()
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            Toast.makeText(this, "음성 인식을 쓸 수 없습니다", Toast.LENGTH_SHORT).show()
+            return
+        }
+        speechRecognizer?.destroy()
+        val recognizer = SpeechRecognizer.createSpeechRecognizer(this)
+        speechRecognizer = recognizer
+        recognizer.setRecognitionListener(object : RecognitionListener {
+            override fun onReadyForSpeech(params: Bundle?) {
+                Toast.makeText(
+                    this@SimpleImeService, "말씀하세요", Toast.LENGTH_SHORT
+                ).show()
+            }
+            override fun onBeginningOfSpeech() {}
+            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onBufferReceived(buffer: ByteArray?) {}
+            override fun onEndOfSpeech() {}
+            override fun onError(error: Int) {
+                val message = when (error) {
+                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
+                        "마이크 권한이 필요합니다. 앱을 열어 권한을 허용하세요"
+                    SpeechRecognizer.ERROR_NO_MATCH -> "인식하지 못했습니다"
+                    SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "소리가 없습니다"
+                    else -> "음성 인식 오류 ($error)"
+                }
+                Toast.makeText(this@SimpleImeService, message, Toast.LENGTH_SHORT).show()
+            }
+            override fun onResults(results: Bundle?) {
+                val texts = results?.getStringArrayList(
+                    SpeechRecognizer.RESULTS_RECOGNITION
+                )
+                val text = texts?.firstOrNull()
+                if (!text.isNullOrBlank()) {
+                    currentInputConnection?.commitText(text, 1)
+                }
+            }
+            override fun onPartialResults(partialResults: Bundle?) {}
+            override fun onEvent(eventType: Int, params: Bundle?) {}
+        })
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(
+                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+            )
+            putExtra(
+                RecognizerIntent.EXTRA_LANGUAGE,
+                if (korean) "ko-KR" else "en-US"
+            )
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+        }
+        recognizer.startListening(intent)
     }
 
     // ---------- 클립보드 기록 ----------
