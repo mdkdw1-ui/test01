@@ -177,7 +177,8 @@ class SimpleImeService : InputMethodService() {
             if (key.isEmpty()) {
                 rowView.addView(View(this).apply {
                     layoutParams = LinearLayout.LayoutParams(
-                        0, ViewGroup.LayoutParams.MATCH_PARENT, weight
+                        0, ViewGroup.LayoutParams.MATCH_PARENT,
+                        weights?.getOrNull(index) ?: 1f
                     )
                 })
                 return@forEachIndexed
