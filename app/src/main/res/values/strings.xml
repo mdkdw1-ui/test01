@@ -1,8 +1,18 @@
 <resources>
-<string name="app_name">Test01</string>
-<string name="ime_name">Test01 키보드</string>
-<string name="subtype_en_us">English (US)</string>
-<string name="ime_info">아래 버튼으로 Test01 키보드를 활성화한 뒤, 다른 앱의 입력창에서 키보드를 Test01로 선택하세요.</string>
-<string name="btn_enable">1) 키보드 활성화 (설정 열기)</string>
-<string name="btn_switch">2) 키보드 선택</string>
+    <string name="app_name">Test01</string>
+    <string name="ime_name">Test01 키보드</string>
+    <string name="subtype_en_us">English (US)</string>
+    <string name="ime_info">아래 버튼으로 Test01 키보드를 활성화한 뒤, 다른 앱의 입력창에서 키보드를 Test01로 선택하세요. 한/영 키로 전환하고, 스페이스를 누르면 오타가 교정됩니다.</string>
+    <string name="btn_enable">1) 키보드 활성화 (설정 열기)</string>
+    <string name="btn_switch">2) 키보드 선택</string>
+    <string name="ai_settings_title">AI 오타 교정 설정</string>
+    <string name="provider_gemini">Gemini 무료</string>
+    <string name="provider_groq">Groq 무료</string>
+    <string name="provider_custom">직접 입력</string>
+    <string name="ai_endpoint_hint">엔드포인트</string>
+    <string name="ai_model_hint">모델</string>
+    <string name="ai_key_hint">API Key (발급받아 붙여넣기)</string>
+    <string name="save">저장</string>
+    <string name="saved">저장됨</string>
+    <string name="test_connection">연결 테스트</string>
 </resources>
