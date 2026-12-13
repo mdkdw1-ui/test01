@@ -405,8 +405,7 @@ class SimpleImeService : InputMethodService() {
             if (clip.itemCount == 0) return
             val text = clip.getItemAt(0).coerceToText(this)?.toString()
             if (text.isNullOrBlank()) return
-            val pinned = pinnedClips()
-        val history = pinned + clipboardHistory().filter { it !in pinned }
+            val history = clipboardHistory()
             history.remove(text)
             history.add(0, text)
             saveClipboardHistory(history)
@@ -448,7 +447,8 @@ class SimpleImeService : InputMethodService() {
         })
         root.addView(header)
 
-        val history = clipboardHistory()
+        val pinned = pinnedClips()
+        val history = pinned + clipboardHistory().filter { it !in pinned }
         val listLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
         }
