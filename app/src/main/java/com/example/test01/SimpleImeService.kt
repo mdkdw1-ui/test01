@@ -45,9 +45,9 @@ class SimpleImeService : InputMethodService() {
         "ㅐ" to "ㅒ", "ㅔ" to "ㅖ"
     )
     private val enRows = listOf(
-        listOf("q", "w", "e", "r", "t", "y", "u"),
-        listOf("i", "o", "p", "a", "s", "d", "f", "g", "h"),
-        listOf("⇧", "j", "k", "l", "z", "x", "c", "v", "⌫")
+        listOf("q", "w", "e", "r", "t", "y", "u", "i", "o", "p"),
+        listOf("a", "s", "d", "f", "g", "h", "j", "k", "l"),
+        listOf("⇧", "z", "x", "c", "v", "b", "n", "m", "⌫")
     )
     private val symbolRows = listOf(
         listOf("!", "?", "@", "#", "$", "%", "^", "&", "*", "(", ")"),
@@ -97,12 +97,21 @@ class SimpleImeService : InputMethodService() {
                 else -> root.addView(keyRow(row))
             }
         }
-        root.addView(
-            keyRow(
-                listOf(",", " ", ".", "⏎"),
-                weights = listOf(1.5f, 5f, 1.5f, 2f)
+        if (!korean && !symbolMode) {
+            root.addView(
+                keyRow(
+                    listOf("한/영", ",", " ", ".", "📋", "⏎"),
+                    weights = listOf(1.5f, 1f, 3.5f, 1f, 1f, 2f)
+                )
             )
-        )
+        } else {
+            root.addView(
+                keyRow(
+                    listOf(",", " ", ".", "⏎"),
+                    weights = listOf(1.5f, 5f, 1.5f, 2f)
+                )
+            )
+        }
         return root
     }
 
