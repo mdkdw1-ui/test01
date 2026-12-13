@@ -88,15 +88,16 @@ class SimpleImeService : InputMethodService() {
                 )
             }
             korean -> {
+                // ₩·- 키 없이 빈 공간으로 지그재그를 만듭니다.
+                root.addView(keyRow(koRows[0] + listOf("📋", "AI"), stagger = 1))
+                root.addView(keyRow(koRows[1], stagger = 2))
                 root.addView(
-                    keyRow(listOf("한/영") + koRows[0] + listOf("📋", "AI"), stagger = 1)
+                    keyRow(koRows[2].dropLast(1) + listOf("?!", "⌫"), stagger = 3)
                 )
-                root.addView(keyRow(koRows[1] + listOf("⏎"), stagger = 2))
                 root.addView(
                     keyRow(
-                        listOf("ㅋ", "ㅌ", "ㅊ", " ", ".", "ㅍ", "ㅜ", "ㅡ", "⌫"),
-                        weights = listOf(1f, 1f, 1f, 2f, 1f, 1f, 1f, 1f, 1f),
-                        stagger = 3
+                        listOf("한/영", " ", ".", "⏎"),
+                        weights = listOf(1f, 7f, 1f, 1f)
                     )
                 )
             }
