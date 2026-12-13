@@ -11,8 +11,8 @@ defaultConfig {
 applicationId = "com.example.test01"
 minSdk = 24
 targetSdk = 34
-versionCode = 3
-versionName = "1.02"
+versionCode = 4
+versionName = "1.03"
 }
 
 signingConfigs {
@@ -42,11 +42,11 @@ signingConfig = signingConfigs.getByName("release")
 }
 
 compileOptions {
-sourceCompatibility = JavaVersion.VERSION_1_8
-targetCompatibility = JavaVersion.VERSION_1_8
+sourceCompatibility = JavaVersion.VERSION_17
+targetCompatibility = JavaVersion.VERSION_17
 }
 kotlinOptions {
-jvmTarget = "1.8"
+jvmTarget = "17"
 }
 }
 
