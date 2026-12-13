@@ -30,6 +30,7 @@ class SimpleImeService : InputMethodService() {
     private var shiftOn = false
     private var symbolMode = false
     private var clipboardMode = false
+    private var punctuationMode = false
     private var composing = ""
     private val mainHandler = Handler(Looper.getMainLooper())
     private var backspaceRepeating = false
@@ -57,7 +58,11 @@ class SimpleImeService : InputMethodService() {
 
     override fun onCreateInputView(): View {
         rememberClipboard()
-        return if (clipboardMode) clipboardView() else keyboardView()
+        return when {
+            clipboardMode -> clipboardView()
+            punctuationMode -> punctuationView()
+            else -> keyboardView()
+        }
     }
 
     private fun keyboardView(): View {
@@ -75,26 +80,29 @@ class SimpleImeService : InputMethodService() {
                 symbolRows.forEach { row -> root.addView(keyRow(row)) }
                 root.addView(
                     keyRow(
-                        listOf("?!", " ", "⏎"),
-                        weights = listOf(1f, 8f, 1f)
+                        listOf("한/영", " ", ".", "⏎"),
+                        weights = listOf(1f, 7f, 1f, 1f)
                     )
                 )
             }
             korean -> {
-                root.addView(keyRow(listOf("한/영") + koRows[0] + listOf("📋", "AI")))
-                root.addView(keyRow(koRows[1] + listOf("?!")))
-                root.addView(keyRow(koRows[2].dropLast(1) + listOf(",", ".", "⌫")))
+                root.addView(keyRow(koRows[0] + listOf("AI", "₩", "📋")))
+                root.addView(keyRow(koRows[1] + listOf("`")))
+                root.addView(keyRow(koRows[2].dropLast(1) + listOf("-", "?!", "⌫")))
                 root.addView(
-                    keyRow(listOf(" ", "⏎"), weights = listOf(9f, 1f))
+                    keyRow(
+                        listOf("한/영", " ", ".", "⏎"),
+                        weights = listOf(1f, 7f, 1f, 1f)
+                    )
                 )
             }
             else -> {
                 root.addView(keyRow(enRows[0]))
                 root.addView(keyRow(enRows[1] + listOf("?!")))
-                root.addView(keyRow(enRows[2].dropLast(1) + listOf(".", "⌫")))
+                root.addView(keyRow(enRows[2]))
                 root.addView(
                     keyRow(
-                        listOf("한/영", "📋", "AI", " ", ",", "⏎"),
+                        listOf("📋", "AI", "한/영", " ", ".", "⏎"),
                         weights = listOf(1f, 1f, 1f, 5f, 1f, 1f)
                     )
                 )
@@ -146,6 +154,15 @@ class SimpleImeService : InputMethodService() {
             else {
                 btn.setOnClickListener { onKey(key) }
                 if (key == ".") {
+                    btn.setOnLongClickListener {
+                        vibrate()
+                        finishComposing()
+                        punctuationMode = true
+                        setInputView(onCreateInputView())
+                        true
+                    }
+                }
+                if (key == " ") {
                     btn.setOnLongClickListener {
                         vibrate()
                         correctWholeText()
@@ -247,6 +264,7 @@ class SimpleImeService : InputMethodService() {
         super.onStartInputView(info, restarting)
         composing = ""
         clipboardMode = false
+        punctuationMode = false
         setInputView(onCreateInputView())
     }
 
@@ -435,6 +453,55 @@ class SimpleImeService : InputMethodService() {
                 ic.commitText(corrected, 1)
             }
         }
+    }
+
+    private fun punctuationView(): View {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(0xFF2B3245.toInt(), 0xFF171B26.toInt())
+            )
+            setPadding(4, 4, 4, 4)
+        }
+        val marks = listOf("?", "!", ",", ".", ";", ":", "'", "\"", "(", ")")
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(64)
+            )
+        }
+        marks.forEach { mark ->
+            row.addView(Button(this).apply {
+                text = mark
+                isAllCaps = false
+                textSize = 18f
+                setPadding(0, 0, 0, 0)
+                layoutParams = LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.MATCH_PARENT, 1f
+                )
+                styleKey(this, mark)
+                setOnClickListener {
+                    vibrate()
+                    currentInputConnection?.commitText(mark, 1)
+                    punctuationMode = false
+                    setInputView(onCreateInputView())
+                }
+            })
+        }
+        root.addView(row)
+        root.addView(Button(this).apply {
+            text = "← 키보드"
+            isAllCaps = false
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(52)
+            )
+            setOnClickListener {
+                punctuationMode = false
+                setInputView(onCreateInputView())
+            }
+        })
+        return root
     }
 
     // ---------- 클립보드 기록 ----------
