@@ -99,16 +99,10 @@ class SimpleImeService : InputMethodService() {
                 root.addView(bottomRow())
             }
             korean -> {
-                root.addView(keyRow(koRows[0], heightDp = 64))
-                root.addView(keyRow(koRows[1], heightDp = 64))
-                // 셋째 줄은 왼쪽 한 칸 비우고 백스페이스를 맨 오른쪽에 둡니다.
-                root.addView(
-                    keyRow(
-                        listOf(" ") + koRows[2],
-                        weights = listOf(1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f),
-                        heightDp = 64
-                    )
-                )
+                root.addView(keyRow(koRows[0], heightDp = 54, gridUnits = 8))
+                root.addView(keyRow(koRows[1], heightDp = 54, gridUnits = 8))
+                // 셋째 줄 7칸은 양쪽 반 칸씩 비워 위 줄과 같은 크기로 지그재그
+                root.addView(keyRow(koRows[2], heightDp = 54, gridUnits = 8))
                 root.addView(bottomRow())
             }
             else -> {
@@ -131,7 +125,8 @@ class SimpleImeService : InputMethodService() {
         keys: List<String>,
         weights: List<Float>? = null,
         heightDp: Int = 56,
-        stagger: Int = -1
+        stagger: Int = -1,
+        gridUnits: Int = 10
     ): LinearLayout {
         val rowView = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -145,8 +140,8 @@ class SimpleImeService : InputMethodService() {
                     0, ViewGroup.LayoutParams.MATCH_PARENT, 0.5f
                 )
             })
-        } else if (weights == null && keys.size < 10) {
-            val spacerWeight = (10 - keys.size) / 2f
+        } else if (weights == null && keys.size < gridUnits) {
+            val spacerWeight = (gridUnits - keys.size) / 2f
             rowView.addView(View(this).apply {
                 layoutParams = LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.MATCH_PARENT, spacerWeight
@@ -210,8 +205,8 @@ class SimpleImeService : InputMethodService() {
                     0, ViewGroup.LayoutParams.MATCH_PARENT, 0.5f
                 )
             })
-        } else if (weights == null && keys.size < 10) {
-            val spacerWeight = (10 - keys.size) / 2f
+        } else if (weights == null && keys.size < gridUnits) {
+            val spacerWeight = (gridUnits - keys.size) / 2f
             rowView.addView(View(this).apply {
                 layoutParams = LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.MATCH_PARENT, spacerWeight
