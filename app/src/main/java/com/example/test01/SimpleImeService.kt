@@ -74,10 +74,12 @@ class SimpleImeService : InputMethodService() {
             )
             setPadding(4, 4, 4, 4)
         }
-        root.addView(keyRow(numberRow, heightDp = 44))
         when {
             symbolMode -> {
-                symbolRows.forEach { row -> root.addView(keyRow(row)) }
+                root.addView(keyRow(numberRow, stagger = 0))
+                symbolRows.take(2).forEachIndexed { index, row ->
+                    root.addView(keyRow(row, stagger = index + 1))
+                }
                 root.addView(
                     keyRow(
                         listOf("한/영", " ", ".", "⏎"),
@@ -86,9 +88,11 @@ class SimpleImeService : InputMethodService() {
                 )
             }
             korean -> {
-                root.addView(keyRow(koRows[0] + listOf("AI", "₩", "📋")))
-                root.addView(keyRow(koRows[1] + listOf("`")))
-                root.addView(keyRow(koRows[2].dropLast(1) + listOf("-", "?!", "⌫")))
+                root.addView(keyRow(koRows[0] + listOf("AI", "₩", "📋"), stagger = 0))
+                root.addView(keyRow(koRows[1] + listOf("`"), stagger = 1))
+                root.addView(
+                    keyRow(koRows[2].dropLast(1) + listOf("-", "?!", "⌫"), stagger = 2)
+                )
                 root.addView(
                     keyRow(
                         listOf("한/영", " ", ".", "⏎"),
@@ -97,9 +101,9 @@ class SimpleImeService : InputMethodService() {
                 )
             }
             else -> {
-                root.addView(keyRow(enRows[0]))
-                root.addView(keyRow(enRows[1] + listOf("?!")))
-                root.addView(keyRow(enRows[2]))
+                root.addView(keyRow(enRows[0], stagger = 0))
+                root.addView(keyRow(enRows[1] + listOf("?!"), stagger = 1))
+                root.addView(keyRow(enRows[2], stagger = 2))
                 root.addView(
                     keyRow(
                         listOf("📋", "AI", "한/영", " ", ".", "⏎"),
@@ -114,7 +118,8 @@ class SimpleImeService : InputMethodService() {
     private fun keyRow(
         keys: List<String>,
         weights: List<Float>? = null,
-        heightDp: Int = 56
+        heightDp: Int = 56,
+        stagger: Int = -1
     ): LinearLayout {
         val rowView = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -122,7 +127,13 @@ class SimpleImeService : InputMethodService() {
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(heightDp)
             )
         }
-        if (weights == null && keys.size < 10) {
+        if (stagger >= 0 && stagger % 2 == 1) {
+            rowView.addView(View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.MATCH_PARENT, 0.5f
+                )
+            })
+        } else if (weights == null && keys.size < 10) {
             val spacerWeight = (10 - keys.size) / 2f
             rowView.addView(View(this).apply {
                 layoutParams = LinearLayout.LayoutParams(
@@ -172,7 +183,13 @@ class SimpleImeService : InputMethodService() {
             }
             rowView.addView(btn)
         }
-        if (weights == null && keys.size < 10) {
+        if (stagger >= 0 && stagger % 2 == 0) {
+            rowView.addView(View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.MATCH_PARENT, 0.5f
+                )
+            })
+        } else if (weights == null && keys.size < 10) {
             val spacerWeight = (10 - keys.size) / 2f
             rowView.addView(View(this).apply {
                 layoutParams = LinearLayout.LayoutParams(
