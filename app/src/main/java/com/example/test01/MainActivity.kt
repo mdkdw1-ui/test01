@@ -105,7 +105,7 @@ class MainActivity : AppCompatActivity() {
                     testResult.text = if (corrected != null) {
                         "연결 성공: 됬습니다 → $corrected"
                     } else {
-                        "연결 실패. 키와 모델명을 확인하세요."
+                        "연결 실패: ${AiCorrector.lastError}"
                     }
                 }
             }
