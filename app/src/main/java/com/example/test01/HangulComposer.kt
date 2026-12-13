@@ -2,136 +2,130 @@ package com.example.test01
 
 /**
 
-한글 자동 조합 엔진 (초/중/종성 상태 머신)
+한글 2벌식 조합기.
 
-자음은 표준 14자
-
-모음은 단모음 8자(ㅏㅓㅗㅜㅡㅣㅐㅔ)
-
-종성 복자음 결합(ㄳ, ㄵ, ㄶ, ㄺ~ㅀ, ㅄ)과 이동(연음) 지원
+초성/중성/종성을 받아 완성형 음절로 합치고, 겹받침·복합모음을 지원한다.
 */
 object HangulComposer {
+private const val CHOSEONG = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ"
+private const val JUNGSEONG = "ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ"
+private const val JONGSEONG = "ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ"
 
-private val CHO = charArrayOf('ㄱ','ㄲ','ㄴ','ㄷ','ㄸ','ㄹ','ㅁ','ㅂ','ㅃ','ㅅ','ㅆ','ㅇ','ㅈ','ㅉ','ㅊ','ㅋ','ㅌ','ㅍ','ㅎ')
-private val JUNG = charArrayOf('ㅏ','ㅐ','ㅑ','ㅒ','ㅓ','ㅔ','ㅕ','ㅖ','ㅗ','ㅘ','ㅙ','ㅚ','ㅛ','ㅜ','ㅝ','ㅞ','ㅟ','ㅠ','ㅡ','ㅢ','ㅣ')
-private val JONG = charArrayOf('\u0000','ㄱ','ㄲ','ㄳ','ㄴ','ㄵ','ㄶ','ㄷ','ㄹ','ㄺ','ㄻ','ㄼ','ㄽ','ㄾ','ㄿ','ㅀ','ㅁ','ㅂ','ㅄ','ㅅ','ㅆ','ㅇ','ㅈ','ㅊ','ㅋ','ㅌ','ㅍ','ㅎ')
-
-private val COMPOUND_JONG: Map<Pair<Char, Char>, Char> = mapOf(
-('ㄱ' to 'ㅅ') to 'ㄳ',
-('ㄴ' to 'ㅈ') to 'ㄵ',
-('ㄴ' to 'ㅎ') to 'ㄶ',
-('ㄹ' to 'ㄱ') to 'ㄺ',
-('ㄹ' to 'ㅁ') to 'ㄻ',
-('ㄹ' to 'ㅂ') to 'ㄼ',
-('ㄹ' to 'ㅅ') to 'ㄽ',
-('ㄹ' to 'ㅌ') to 'ㄾ',
-('ㄹ' to 'ㅍ') to 'ㄿ',
-('ㄹ' to 'ㅎ') to 'ㅀ',
-('ㅂ' to 'ㅅ') to 'ㅄ'
+private val COMPOUND_VOWELS = mapOf(
+"ㅗㅏ" to "ㅘ",
+"ㅗㅐ" to "ㅙ",
+"ㅗㅣ" to "ㅚ",
+"ㅜㅓ" to "ㅝ",
+"ㅜㅔ" to "ㅞ",
+"ㅜㅣ" to "ㅟ",
+"ㅡㅣ" to "ㅢ",
+"ㅏㅣ" to "ㅐ",
+"ㅓㅣ" to "ㅔ"
 )
 
-private val SPLIT_JONG: Map<Char, Pair<Char, Char>> = mapOf(
-'ㄳ' to ('ㄱ' to 'ㅅ'),
-'ㄵ' to ('ㄴ' to 'ㅈ'),
-'ㄶ' to ('ㄴ' to 'ㅎ'),
-'ㄺ' to ('ㄹ' to 'ㄱ'),
-'ㄻ' to ('ㄹ' to 'ㅁ'),
-'ㄼ' to ('ㄹ' to 'ㅂ'),
-'ㄽ' to ('ㄹ' to 'ㅅ'),
-'ㄾ' to ('ㄹ' to 'ㅌ'),
-'ㄿ' to ('ㄹ' to 'ㅍ'),
-'ㅀ' to ('ㄹ' to 'ㅎ'),
-'ㅄ' to ('ㅂ' to 'ㅅ')
+private val COMPOUND_JONGSEONG = mapOf(
+"ㄱㅅ" to "ㄳ",
+"ㄴㅈ" to "ㄵ",
+"ㄴㅎ" to "ㄶ",
+"ㄹㄱ" to "ㄺ",
+"ㄹㅁ" to "ㄻ",
+"ㄹㅂ" to "ㄼ",
+"ㄹㅅ" to "ㄽ",
+"ㄹㅌ" to "ㄾ",
+"ㄹㅍ" to "ㄿ",
+"ㄹㅎ" to "ㅀ",
+"ㅂㅅ" to "ㅄ"
 )
 
-data class State(
-val cho: Char = '\u0000',
-val jung: Char = '\u0000',
-val jong: Char = '\u0000'
-) {
-val isEmpty: Boolean
-get() = cho == '\u0000' && jung == '\u0000' && jong == '\u0000'
+private val SPLIT_JONGSEONG = mapOf(
+"ㄳ" to ("ㄱ" to "ㅅ"),
+"ㄵ" to ("ㄴ" to "ㅈ"),
+"ㄶ" to ("ㄴ" to "ㅎ"),
+"ㄺ" to ("ㄹ" to "ㄱ"),
+"ㄻ" to ("ㄹ" to "ㅁ"),
+"ㄼ" to ("ㄹ" to "ㅂ"),
+"ㄽ" to ("ㄹ" to "ㅅ"),
+"ㄾ" to ("ㄹ" to "ㅌ"),
+"ㄿ" to ("ㄹ" to "ㅍ"),
+"ㅀ" to ("ㄹ" to "ㅎ"),
+"ㅄ" to ("ㅂ" to "ㅅ")
+)
 
-fun toChar(): Char {
-if (isEmpty) return '\u0000'
-if (cho != '\u0000' && jung == '\u0000') return cho
-if (cho == '\u0000' && jung != '\u0000') return jung
-val c = CHO.indexOf(cho)
-val v = JUNG.indexOf(jung)
-val t = if (jong == '\u0000') 0 else JONG.indexOf(jong)
-if (c < 0 || v < 0 || t < 0) return cho
-return (0xAC00 + c * 21 * 28 + v * 28 + t).toChar()
-}
+fun isConsonant(c: Char): Boolean = CHOSEONG.contains(c)
+fun isVowel(c: Char): Boolean = JUNGSEONG.contains(c)
+
+/** 초성/중성/종성 -> 완성형 음절 1자 */
+fun compose(cho: String, jung: String, jong: String = ""): String {
+val choIdx = CHOSEONG.indexOf(cho)
+val jungIdx = JUNGSEONG.indexOf(jung)
+val jongIdx = if (jong.isEmpty()) 0 else JONGSEONG.indexOf(jong) + 1
+if (choIdx < 0 || jungIdx < 0 || jongIdx < 0) return cho + jung + jong
+return (0xAC00 + choIdx * 21 * 28 + jungIdx * 28 + jongIdx).toChar().toString()
 }
 
-fun isConsonant(c: Char): Boolean = CHO.contains(c)
-fun isVowel(c: Char): Boolean = JUNG.contains(c)
+/** 완성형 음절 -> (초성, 중성, 종성) */
+fun decompose(syllable: Char): Triple<String, String, String>? {
+val code = syllable.code - 0xAC00
+if (code < 0 || code >= 11172) return null
+val choIdx = code / (21 * 28)
+val jungIdx = (code % (21 * 28)) / 28
+val jongIdx = code % 28
+val cho = CHOSEONG[choIdx].toString()
+val jung = JUNGSEONG[jungIdx].toString()
+val jong = if (jongIdx == 0) "" else JONGSEONG[jongIdx - 1].toString()
+return Triple(cho, jung, jong)
+}
 
-/** @return (확정 텍스트, 새 상태) */
-fun input(state: State, c: Char): Pair<String, State> {
-val out = StringBuilder()
-var st = state
+fun combineVowels(v1: String, v2: String): String? = COMPOUND_VOWELS[v1 + v2]
+fun combineJongseong(j1: String, j2: String): String? = COMPOUND_JONGSEONG[j1 + j2]
+fun splitJongseong(jong: String): Pair<String, String>? = SPLIT_JONGSEONG[jong]
 
-if (isConsonant(c)) {
-when {
-st.isEmpty -> st = State(cho = c)
-st.jung == '\u0000' -> {
-out.append(st.cho)
-st = State(cho = c)
-}
-st.jong == '\u0000' -> {
-if (JONG.contains(c)) st = st.copy(jong = c)
-else { out.append(st.toChar()); st = State(cho = c) }
-}
-else -> {
-val comp = COMPOUND_JONG[st.jong to c]
-if (comp != null) st = st.copy(jong = comp)
-else { out.append(st.toChar()); st = State(cho = c) }
-}
-}
-} else if (isVowel(c)) {
-when {
-st.cho == '\u0000' && st.jung == '\u0000' -> {
-out.append(c) // 독립 모음
-}
-st.jung == '\u0000' -> {
-st = st.copy(jung = c)
-}
-st.jong != '\u0000' -> {
-val split = SPLIT_JONG[st.jong]
+/**
+
+현재 조합 문자열 뒤에 새 낱자를 붙이거나 조합한다.
+
+예: ("ㄱ","ㅏ")->"가", ("가","ㄴ")->"간", ("간","ㅏ")->"가나", ("ㅗ","ㅏ")->"ㅘ"
+*/
+fun append(current: String, input: String): String {
+if (input.length != 1) return current + input
+val c = input[0]
+if (current.isEmpty()) return input
+
+val last = current.last()
+val prefix = current.dropLast(1)
+val decomp = decompose(last)
+
+if (decomp != null) {
+val (cho, jung, jong) = decomp
+if (isVowel(c)) {
+return if (jong.isEmpty()) {
+val combined = combineVowels(jung, c.toString())
+if (combined != null) prefix + compose(cho, combined)
+else current + c
+} else {
+val split = splitJongseong(jong)
 if (split != null) {
-out.append(State(st.cho, st.jung, split.first).toChar())
-st = State(cho = split.second, jung = c)
+prefix + compose(cho, jung, split.first) +
+compose(split.second, c.toString())
 } else {
-out.append(State(st.cho, st.jung, '\u0000').toChar())
-st = State(cho = st.jong, jung = c)
+prefix + compose(cho, jung) + compose(jong, c.toString())
 }
 }
-else -> {
-out.append(st.toChar())
-out.append(c)
-st = State()
-}
-}
+} else if (isConsonant(c)) {
+return if (jong.isEmpty()) {
+prefix + compose(cho, jung, c.toString())
 } else {
-if (!st.isEmpty) { out.append(st.toChar()); st = State() }
-out.append(c)
+val combined = combineJongseong(jong, c.toString())
+if (combined != null) prefix + compose(cho, jung, combined)
+else current + c
 }
-return out.toString() to st
 }
-
-/** @return (확정 텍스트, 새 상태) */
-fun backspace(state: State): Pair<String, State> {
-var st = state
-if (st.isEmpty) return "" to st
-if (st.jong != '\u0000') {
-val split = SPLIT_JONG[st.jong]
-st = if (split != null) st.copy(jong = split.first) else st.copy(jong = '\u0000')
-} else if (st.jung != '\u0000') {
-st = st.copy(jung = '\u0000')
-} else {
-st = State()
+} else if (isConsonant(last) && isVowel(c)) {
+return prefix + compose(last.toString(), c.toString())
+} else if (isVowel(last) && isVowel(c)) {
+val combined = combineVowels(last.toString(), c.toString())
+if (combined != null) return prefix + combined
 }
-return "" to st
+return current + c
 }
 }
