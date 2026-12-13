@@ -26,7 +26,7 @@ private val koReplacements: List<Pair<String, String>> = listOf(
 "왠지" to "왠지", "웬지" to "왠지", "왠만" to "웬만",
 "깨끗히" to "깨끗이", "솔직히" to "솔직히", "솔직이" to "솔직히",
 "일일히" to "일일이", "틈틈히" to "틈틈이", "곰곰히" to "곰곰이",
-"어의없" to "어이없", "희안" to "희한", "문안" to "무난",
+"어의없" to "어이없", "희안" to "희한",
 "설겆이" to "설거지", "뒷치닥거리" to "뒤치다꺼리",
 "바램" to "바람", "설레임" to "설렘", "두루뭉실" to "두루뭉술",
 "삼가해" to "삼가", "금새" to "금세", "일찌기" to "일찍이",
@@ -78,7 +78,7 @@ private val koReplacements: List<Pair<String, String>> = listOf(
 "위해" to "위해", "위헤" to "위해",
 "대해" to "대해", "대헤" to "대해",
 "통해" to "통해", "통헤" to "통해",
-"같이" to "같이", "가치" to "같이",
+"같이" to "같이",
 "처럼" to "처럼", "처름" to "처럼",
 "부터" to "부터", "부텨" to "부터",
 "까지" to "까지", "까디" to "까지",
@@ -254,9 +254,7 @@ private fun isWeird(text: String): Boolean {
     for (c in text) {
         if (c in 'ㄱ'..'ㅣ') return true // 조합 안 된 자모
         val decomp = HangulComposer.decompose(c) ?: continue
-        val jong = decomp.third
-        if (jong.length > 1) return true // 겹받침은 오타일 가능성 큼
-        if (jong in listOf("ㄳ", "ㄵ", "ㄶ", "ㄺ", "ㄻ", "ㄼ", "ㄽ", "ㄾ", "ㄿ", "ㅀ", "ㅄ")) return true
+        // 겹받침(읽·앉·없·값)은 정상이므로 이상한 글자로 보지 않습니다.
     }
     return false
 }
