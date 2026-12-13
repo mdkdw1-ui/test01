@@ -45,9 +45,9 @@ class SimpleImeService : InputMethodService() {
         "ㅐ" to "ㅒ", "ㅔ" to "ㅖ"
     )
     private val enRows = listOf(
-        listOf("q", "w", "e", "r", "t", "y", "u", "i", "o", "p"),
-        listOf("a", "s", "d", "f", "g", "h", "j", "k", "l"),
-        listOf("⇧", "z", "x", "c", "v", "b", "n", "m", "⌫")
+        listOf("q", "w", "e", "r", "t", "y", "u"),
+        listOf("i", "o", "p", "a", "s", "d", "f", "g", "h"),
+        listOf("⇧", "j", "k", "l", "z", "x", "c", "v", "⌫")
     )
     private val symbolRows = listOf(
         listOf("!", "?", "@", "#", "$", "%", "^", "&", "*", "(", ")"),
@@ -85,10 +85,13 @@ class SimpleImeService : InputMethodService() {
                         weights = listOf(1.5f) + List(row.size) { 1f } + listOf(1.5f)
                     )
                 )
+                index == 1 && row.size < 10 -> root.addView(
+                    keyRow(row + listOf("AI"), weights = List(row.size + 1) { 1f })
+                )
                 index == 2 -> root.addView(
                     keyRow(
-                        listOf("?!") + row + listOf("AI"),
-                        weights = List(row.size + 2) { 1f }
+                        listOf("?!") + row,
+                        weights = List(row.size + 1) { 1f }
                     )
                 )
                 else -> root.addView(keyRow(row))
@@ -143,7 +146,16 @@ class SimpleImeService : InputMethodService() {
             }
             styleKey(btn, key)
             if (key == "⌫") attachBackspaceRepeat(btn)
-            else btn.setOnClickListener { onKey(key) }
+            else {
+                btn.setOnClickListener { onKey(key) }
+                if (key == ".") {
+                    btn.setOnLongClickListener {
+                        vibrate()
+                        correctWholeText()
+                        true
+                    }
+                }
+            }
             rowView.addView(btn)
         }
         if (weights == null && keys.size < 10) {
@@ -372,6 +384,38 @@ class SimpleImeService : InputMethodService() {
             }
         } else {
             ic.commitText(TypoCorrector.correct(word) + " ", 1)
+        }
+    }
+
+    /** 마침표 길게 누르기: 입력한 전체 텍스트 맞춤법 교정 */
+    private fun correctWholeText() {
+        val ic = currentInputConnection ?: return
+        finishComposing()
+        val before = ic.getTextBeforeCursor(2000, 0)?.toString() ?: return
+        if (before.isBlank()) return
+        val prefs = getSharedPreferences("ai_prefs", MODE_PRIVATE)
+        val endpoint = prefs.getString("endpoint", "") ?: ""
+        val apiKey = prefs.getString("api_key", "") ?: ""
+        val model = prefs.getString("model", "") ?: ""
+        if (endpoint.isNotBlank() && apiKey.isNotBlank()) {
+            thread {
+                val corrected = AiCorrector.correct(before, endpoint, apiKey, model)
+                if (!corrected.isNullOrBlank() && corrected != before) {
+                    mainHandler.post {
+                        val conn = currentInputConnection ?: return@post
+                        conn.deleteSurroundingText(before.length, 0)
+                        conn.commitText(corrected, 1)
+                    }
+                }
+            }
+        } else {
+            val corrected = before.split(" ").joinToString(" ") {
+                TypoCorrector.correct(it)
+            }
+            if (corrected != before) {
+                ic.deleteSurroundingText(before.length, 0)
+                ic.commitText(corrected, 1)
+            }
         }
     }
 
