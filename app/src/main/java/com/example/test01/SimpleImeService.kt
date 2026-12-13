@@ -101,14 +101,14 @@ class SimpleImeService : InputMethodService() {
             korean -> {
                 root.addView(keyRow(koRows[0], heightDp = 54, gridUnits = 8))
                 root.addView(keyRow(koRows[1], heightDp = 54, gridUnits = 8))
-                // 셋째 줄은 왼쪽 한 칸 비워 백스페이스를 맨 오른쪽 끝에 둡니다.
+                // ㅋ줄은 이전 위치 그대로, 백스페이스만 오른쪽 끝에 붙입니다.
                 root.addView(
                     keyRow(
-                        koRows[2],
-                        weights = List(7) { 1f },
+                        koRows[2].dropLast(1) + listOf("⌫"),
+                        weights = listOf(1f, 1f, 1f, 1f, 1f, 1f, 1.5f),
                         heightDp = 54,
                         gridUnits = 8,
-                        leftSpacer = 1f
+                        leftSpacer = 0.5f
                     )
                 )
                 root.addView(bottomRow())
@@ -175,6 +175,10 @@ class SimpleImeService : InputMethodService() {
             }
             val btn = Button(this).apply {
                 text = label
+                minHeight = 0
+                minimumHeight = 0
+                stateListAnimator = null
+                isSoundEffectsEnabled = false
                 isAllCaps = false
                 textSize = if (label.length > 2) 12f else 15f
                 setPadding(0, 0, 0, 0)
@@ -186,7 +190,7 @@ class SimpleImeService : InputMethodService() {
             styleKey(btn, key)
             if (key == "⌫") attachBackspaceRepeat(btn)
             else {
-                btn.setOnClickListener { onKey(key) }
+                attachKeyTouch(btn, key)
                 if (key == ".") {
                     btn.setOnLongClickListener {
                         vibrate()
@@ -229,6 +233,37 @@ class SimpleImeService : InputMethodService() {
             })
         }
         return rowView
+    }
+
+    /** 누르는 순간 반응하게 해 터치 누락을 줄입니다. 길게 누르기는 타이머로 처리합니다. */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun attachKeyTouch(btn: Button, key: String) {
+        var longPressed = false
+        var longPressRunnable: Runnable? = null
+        btn.setOnTouchListener { _, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    longPressed = false
+                    val runnable = Runnable {
+                        longPressed = true
+                        btn.performLongClick()
+                    }
+                    longPressRunnable = runnable
+                    mainHandler.postDelayed(runnable, 450)
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    longPressRunnable?.let { mainHandler.removeCallbacks(it) }
+                    if (!longPressed) onKey(key)
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    longPressRunnable?.let { mainHandler.removeCallbacks(it) }
+                    true
+                }
+                else -> false
+            }
+        }
     }
 
     /** 백스페이스 길게 누르면 연속 삭제 */
@@ -282,7 +317,7 @@ class SimpleImeService : InputMethodService() {
             ) Color.WHITE else 0xFF1B2130.toInt()
         )
         btn.elevation = dp(3).toFloat()
-        val margin = dp(2)
+        val margin = dp(1)
         (btn.layoutParams as LinearLayout.LayoutParams).setMargins(
             margin, margin, margin, margin
         )
