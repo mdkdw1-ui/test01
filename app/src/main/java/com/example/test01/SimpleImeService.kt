@@ -340,7 +340,7 @@ class SimpleImeService : InputMethodService() {
     private fun finishComposing() {
         val ic = currentInputConnection ?: return
         if (composing.isNotEmpty()) {
-            ic.commitText(composing, 1)
+            ic.commitText(TypoCorrector.correct(composing), 1)
             composing = ""
         }
     }
