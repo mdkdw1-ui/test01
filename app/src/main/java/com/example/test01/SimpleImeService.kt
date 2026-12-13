@@ -4,8 +4,13 @@ import android.annotation.SuppressLint
 import android.content.ClipboardManager
 import android.content.Context
 import android.inputmethodservice.InputMethodService
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.VibrationEffect
+import android.os.Vibrator
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -58,7 +63,10 @@ class SimpleImeService : InputMethodService() {
     private fun keyboardView(): View {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(0xFF222222.toInt())
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(0xFF2B3245.toInt(), 0xFF171B26.toInt())
+            )
             setPadding(4, 4, 4, 4)
         }
         root.addView(keyRow(numberRow, heightDp = 44))
@@ -88,6 +96,14 @@ class SimpleImeService : InputMethodService() {
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(heightDp)
             )
         }
+        if (weights == null && keys.size < 10) {
+            val spacerWeight = (10 - keys.size) / 2f
+            rowView.addView(View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.MATCH_PARENT, spacerWeight
+                )
+            })
+        }
         keys.forEachIndexed { index, key ->
             val label = when {
                 key == " " -> "space"
@@ -107,9 +123,18 @@ class SimpleImeService : InputMethodService() {
                     weights?.getOrNull(index) ?: 1f
                 )
             }
+            styleKey(btn, key)
             if (key == "⌫") attachBackspaceRepeat(btn)
             else btn.setOnClickListener { onKey(key) }
             rowView.addView(btn)
+        }
+        if (weights == null && keys.size < 10) {
+            val spacerWeight = (10 - keys.size) / 2f
+            rowView.addView(View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.MATCH_PARENT, spacerWeight
+                )
+            })
         }
         return rowView
     }
@@ -120,6 +145,7 @@ class SimpleImeService : InputMethodService() {
         btn.setOnTouchListener { _, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
+                    vibrate()
                     onBackspace()
                     backspaceRepeating = true
                     mainHandler.postDelayed(object : Runnable {
@@ -138,6 +164,50 @@ class SimpleImeService : InputMethodService() {
                 }
                 else -> false
             }
+        }
+    }
+
+    private val vowelKeys = setOf("ㅐ", "ㅔ", "ㅗ", "ㅓ", "ㅏ", "ㅣ", "ㅜ", "ㅡ")
+    private val specialKeys = setOf("⇧", "⌫", "한/영", "?!", "📋", "AI", "⏎", " ")
+
+    private fun styleKey(btn: Button, key: String) {
+        val colors = when {
+            key in vowelKeys -> intArrayOf(0xFF3D5A80.toInt(), 0xFF2C4460.toInt())
+            key in specialKeys -> intArrayOf(0xFF4A4E69.toInt(), 0xFF343850.toInt())
+            key.length == 1 && key[0].isDigit() ->
+                intArrayOf(0xFF3A4157.toInt(), 0xFF2A2F42.toInt())
+            else -> intArrayOf(0xFFF4F6FB.toInt(), 0xFFD8DEEB.toInt())
+        }
+        btn.background = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM, colors
+        ).apply {
+            cornerRadius = dp(8).toFloat()
+            setStroke(dp(1), 0x33000000)
+        }
+        btn.setTextColor(
+            if (key in vowelKeys || key in specialKeys ||
+                (key.length == 1 && key[0].isDigit())
+            ) Color.WHITE else 0xFF1B2130.toInt()
+        )
+        btn.elevation = dp(3).toFloat()
+        val margin = dp(2)
+        (btn.layoutParams as LinearLayout.LayoutParams).setMargins(
+            margin, margin, margin, margin
+        )
+    }
+
+    private fun vibrate() {
+        try {
+            val vibrator = getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vibrator.vibrate(
+                    VibrationEffect.createOneShot(12, VibrationEffect.DEFAULT_AMPLITUDE)
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                vibrator.vibrate(12)
+            }
+        } catch (_: Exception) {
         }
     }
 
@@ -160,6 +230,7 @@ class SimpleImeService : InputMethodService() {
     }
 
     private fun onKey(key: String) {
+        vibrate()
         val ic = currentInputConnection ?: return
         when (key) {
             "⌫" -> onBackspace()
@@ -300,6 +371,25 @@ class SimpleImeService : InputMethodService() {
         return list
     }
 
+    private fun pinnedClips(): MutableList<String> {
+        val raw = getSharedPreferences("clip_prefs", MODE_PRIVATE)
+            .getString("pinned", "[]") ?: "[]"
+        val list = mutableListOf<String>()
+        try {
+            val arr = JSONArray(raw)
+            for (i in 0 until arr.length()) list.add(arr.getString(i))
+        } catch (_: Exception) {
+        }
+        return list
+    }
+
+    private fun savePinnedClips(list: List<String>) {
+        val arr = JSONArray()
+        list.forEach { arr.put(it) }
+        getSharedPreferences("clip_prefs", MODE_PRIVATE)
+            .edit().putString("pinned", arr.toString()).apply()
+    }
+
     private fun saveClipboardHistory(list: List<String>) {
         val arr = JSONArray()
         list.take(20).forEach { arr.put(it) }
@@ -315,7 +405,8 @@ class SimpleImeService : InputMethodService() {
             if (clip.itemCount == 0) return
             val text = clip.getItemAt(0).coerceToText(this)?.toString()
             if (text.isNullOrBlank()) return
-            val history = clipboardHistory()
+            val pinned = pinnedClips()
+        val history = pinned + clipboardHistory().filter { it !in pinned }
             history.remove(text)
             history.add(0, text)
             saveClipboardHistory(history)
@@ -353,6 +444,7 @@ class SimpleImeService : InputMethodService() {
                 saveClipboardHistory(emptyList())
                 setInputView(onCreateInputView())
             }
+            text = "기록 지우기 (고정 제외)"
         })
         root.addView(header)
 
@@ -369,7 +461,8 @@ class SimpleImeService : InputMethodService() {
         } else {
             history.forEach { item ->
                 listLayout.addView(Button(this).apply {
-                    text = item.replace("\n", " ").take(80)
+                    text = (if (item in pinned) "📌 " else "") +
+                        item.replace("\n", " ").take(80)
                     isAllCaps = false
                     gravity = Gravity.START or Gravity.CENTER_VERTICAL
                     setPadding(dp(12), 0, dp(12), 0)
@@ -377,9 +470,18 @@ class SimpleImeService : InputMethodService() {
                         ViewGroup.LayoutParams.MATCH_PARENT, dp(52)
                     )
                     setOnClickListener {
+                        vibrate()
                         currentInputConnection?.commitText(item, 1)
                         clipboardMode = false
                         setInputView(onCreateInputView())
+                    }
+                    setOnLongClickListener {
+                        vibrate()
+                        val current = pinnedClips()
+                        if (item in current) current.remove(item) else current.add(0, item)
+                        savePinnedClips(current)
+                        setInputView(onCreateInputView())
+                        true
                     }
                 })
             }
