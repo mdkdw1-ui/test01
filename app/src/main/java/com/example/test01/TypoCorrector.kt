@@ -221,4 +221,85 @@ dp[i - 1][j - 1] + cost
 }
 return dp[a.length][b.length]
 }
+
+// 키보드 배치 좌표 (행, 열) - 옆 키 오타 후보 생성용
+private val keyPositions: Map<String, Pair<Int, Double>> = mapOf(
+"ㅂ" to (0 to 0.0), "ㅈ" to (0 to 1.0), "ㄷ" to (0 to 2.0), "ㄱ" to (0 to 3.0),
+"ㅅ" to (0 to 4.0), "ㅗ" to (0 to 5.0), "ㅐ" to (0 to 6.0), "ㅔ" to (0 to 7.0),
+"ㅁ" to (1 to 0.0), "ㄴ" to (1 to 1.0), "ㅇ" to (1 to 2.0), "ㄹ" to (1 to 3.0),
+"ㅎ" to (1 to 4.0), "ㅓ" to (1 to 5.0), "ㅏ" to (1 to 6.0), "ㅣ" to (1 to 7.0),
+"ㅋ" to (2 to 0.5), "ㅌ" to (2 to 1.5), "ㅊ" to (2 to 2.5), "ㅍ" to (2 to 3.5),
+"ㅜ" to (2 to 4.5), "ㅡ" to (2 to 5.5)
+)
+
+private val koDict: Set<String> by lazy {
+    val words = mutableSetOf<String>()
+    for ((_, right) in koReplacements) words.addAll(right.split(" "))
+    words.addAll(listOf(
+        "안녕하세요", "감사합니다", "죄송합니다", "괜찮아요", "알겠습니다",
+        "모르겠어요", "생각", "사람", "시간", "오늘", "내일", "어제", "지금",
+        "여기", "저기", "어디", "무엇", "어떻게", "왜", "정말", "진짜",
+        "많이", "조금", "빨리", "천천히", "다시", "먼저", "나중에", "함께",
+        "키보드", "오타", "수정", "확인", "완료", "시작", "종료", "저장",
+        "파일", "사진", "영상", "음성", "인식", "기능", "설정", "화면",
+        "버튼", "위치", "크기", "배치", "오른쪽", "왼쪽", "위쪽", "아래쪽",
+        "백스페이스", "스페이스", "마침표", "한글", "영어", "기호", "숫자",
+        "해줘", "해주세요", "됐어요", "했어요", "갔어요", "왔어요", "봤어요",
+        "먹었어요", "좋아요", "싫어요", "있어요", "없어요", "같아요", "달라요"
+    ))
+    words
+}
+
+private fun isWeird(text: String): Boolean {
+    for (c in text) {
+        if (c in 'ㄱ'..'ㅣ') return true // 조합 안 된 자모
+        val decomp = HangulComposer.decompose(c) ?: continue
+        val jong = decomp.third
+        if (jong.length > 1) return true // 겹받침은 오타일 가능성 큼
+        if (jong in listOf("ㄳ", "ㄵ", "ㄶ", "ㄺ", "ㄻ", "ㄼ", "ㄽ", "ㄾ", "ㄿ", "ㅀ", "ㅄ")) return true
+    }
+    return false
+}
+
+private fun composePresses(presses: List<String>): String {
+    var result = ""
+    for (press in presses) result = HangulComposer.append(result, press)
+    return result
+}
+
+/**
+ * 누른 키 기록을 근거로 오타를 고칩니다.
+ * 옆 키를 잘못 눌렀다고 보고 후보를 만들어, 사전에 있거나
+ * 이상한 글자가 사라지는 후보가 있으면 그걸로 바꿉니다.
+ */
+fun correctWithPresses(word: String, presses: List<String>): String {
+    val basic = correct(word)
+    if (basic != word) return basic
+    if (presses.size < 2 || word in koDict) return word
+    val wordWeird = isWeird(word)
+    var best: String? = null
+    var bestScore = -1
+    for (i in presses.indices) {
+        val pos = keyPositions[presses[i]] ?: continue
+        for ((key, other) in keyPositions) {
+            if (key == presses[i]) continue
+            val rowDiff = kotlin.math.abs(pos.first - other.first)
+            val colDiff = kotlin.math.abs(pos.second - other.second)
+            if (rowDiff > 1 || colDiff > 1.5) continue
+            val candidatePresses = presses.toMutableList()
+            candidatePresses[i] = key
+            val candidate = composePresses(candidatePresses)
+            if (candidate == word || candidate.length != word.length) continue
+            var score = 0
+            if (candidate in koDict) score += 10
+            if (wordWeird && !isWeird(candidate)) score += 5
+            if (score > bestScore) {
+                bestScore = score
+                best = candidate
+            }
+        }
+    }
+    return if (best != null && bestScore >= 5) best else word
+}
+
 }
