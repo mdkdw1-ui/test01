@@ -75,11 +75,29 @@ class SimpleImeService : InputMethodService() {
             korean -> koRows
             else -> enRows
         }
-        rows.forEach { row -> root.addView(keyRow(row)) }
+        // 빈 공간을 기능 키로 채웁니다: 첫 줄 양쪽 한/영·클립보드, 셋째 줄 양쪽 ?!·AI
+        rows.forEachIndexed { index, row ->
+            when {
+                symbolMode -> root.addView(keyRow(row))
+                index == 0 -> root.addView(
+                    keyRow(
+                        listOf("한/영") + row + listOf("📋"),
+                        weights = listOf(1.5f) + List(row.size) { 1f } + listOf(1.5f)
+                    )
+                )
+                index == 2 -> root.addView(
+                    keyRow(
+                        listOf("?!") + row + listOf("AI"),
+                        weights = List(row.size + 2) { 1f }
+                    )
+                )
+                else -> root.addView(keyRow(row))
+            }
+        }
         root.addView(
             keyRow(
-                listOf("한/영", "?!", "📋", "AI", ",", " ", ".", "⏎"),
-                weights = listOf(1.4f, 1f, 1f, 1f, 0.8f, 3.2f, 0.8f, 1.4f)
+                listOf(",", " ", ".", "⏎"),
+                weights = listOf(1.5f, 5f, 1.5f, 2f)
             )
         )
         return root
