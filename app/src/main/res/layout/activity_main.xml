@@ -1,42 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
 
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/root" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:background="@drawable/kb_bg_gradient" android:padding="10dp">
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/root" android:layout_width="match_parent" android:layout_height="match_parent" android:fillViewport="true">
 
-<TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="✦ 단모음 한글 키보드 ✦" android:textColor="@color/kb_gold_light" android:textSize="16sp" android:textStyle="bold" android:letterSpacing="0.08" android:gravity="center" android:paddingTop="4dp" android:paddingBottom="10dp"/>
+<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="16dp">
 
-<EditText android:id="@+id/editText" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:background="@drawable/kb_edittext_bg" android:gravity="top|start" android:inputType="textMultiLine" android:padding="14dp" android:textColor="@color/kb_text_primary" android:textSize="22sp" android:hint="여기에 입력하세요" android:textColorHint="@color/kb_text_secondary" android:focusable="false" android:cursorVisible="false" android:longClickable="false" android:importantForAutofill="no"/>
+<TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/app_name" android:textSize="20sp" android:textStyle="bold" android:paddingBottom="12dp" />
 
-<!-- 클립보드 툴바 -->
+<TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/enable_guide" android:paddingBottom="12dp" />
 
-<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:paddingTop="8dp">
+<Button android:id="@+id/btn_ime_settings" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/open_ime_settings" />
 
-<TextView android:id="@+id/btnCopy" style="@style/KbClipButton" android:text="복사"/>
+<Button android:id="@+id/btn_ime_picker" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/open_ime_picker" />
 
-<TextView android:id="@+id/btnPaste" style="@style/KbClipButton" android:text="붙여넣기"/>
+<TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/ai_settings_title" android:textStyle="bold" android:paddingTop="16dp" android:paddingBottom="8dp" />
 
-<TextView android:id="@+id/btnCut" style="@style/KbClipButton" android:text="잘라내기"/>
+<EditText android:id="@+id/et_endpoint" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="@string/ai_endpoint_hint" android:inputType="textUri" />
 
-<TextView android:id="@+id/btnClear" style="@style/KbClipButton" android:text="비우기"/>
+<EditText android:id="@+id/et_key" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="@string/ai_key_hint" android:inputType="textPassword" />
+
+<EditText android:id="@+id/et_model" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="@string/ai_model_hint" android:inputType="text" />
+
+<Button android:id="@+id/btn_save" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/save" />
 </LinearLayout>
-
-<!-- 자음 row 1 -->
-
-<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:paddingTop="4dp">
-
-<TextView android:id="@+id/btnG" style="@style/KbKey" android:text="ㄱ"/> <TextView android:id="@+id/btnN" style="@style/KbKey" android:text="ㄴ"/> <TextView android:id="@+id/btnD" style="@style/KbKey" android:text="ㄷ"/> <TextView android:id="@+id/btnR" style="@style/KbKey" android:text="ㄹ"/> <TextView android:id="@+id/btnM" style="@style/KbKey" android:text="ㅁ"/> <TextView android:id="@+id/btnB" style="@style/KbKey" android:text="ㅂ"/> <TextView android:id="@+id/btnS" style="@style/KbKey" android:text="ㅅ"/> <TextView android:id="@+id/btnNg" style="@style/KbKey" android:text="ㅇ"/> </LinearLayout> <!-- 자음 row 2 + 백스페이스 -->
-
-<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
-
-<TextView android:id="@+id/btnJ" style="@style/KbKey" android:text="ㅈ"/> <TextView android:id="@+id/btnCh" style="@style/KbKey" android:text="ㅊ"/> <TextView android:id="@+id/btnK" style="@style/KbKey" android:text="ㅋ"/> <TextView android:id="@+id/btnT" style="@style/KbKey" android:text="ㅌ"/> <TextView android:id="@+id/btnP" style="@style/KbKey" android:text="ㅍ"/> <TextView android:id="@+id/btnH" style="@style/KbKey" android:text="ㅎ"/> <TextView android:id="@+id/btnBackspace" style="@style/KbKey.Special" android:layout_weight="1.4" android:text="⌫"/> </LinearLayout> <!-- 단모음 row -->
-
-<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
-
-<TextView android:id="@+id/btnA" style="@style/KbKey.Vowel" android:text="ㅏ"/> <TextView android:id="@+id/btnEo" style="@style/KbKey.Vowel" android:text="ㅓ"/> <TextView android:id="@+id/btnO" style="@style/KbKey.Vowel" android:text="ㅗ"/> <TextView android:id="@+id/btnU" style="@style/KbKey.Vowel" android:text="ㅜ"/> <TextView android:id="@+id/btnEu" style="@style/KbKey.Vowel" android:text="ㅡ"/> <TextView android:id="@+id/btnI" style="@style/KbKey.Vowel" android:text="ㅣ"/> <TextView android:id="@+id/btnAe" style="@style/KbKey.Vowel" android:text="ㅐ"/> <TextView android:id="@+id/btnE" style="@style/KbKey.Vowel" android:text="ㅔ"/> </LinearLayout> <!-- space + enter -->
-
-<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
-
-<TextView android:id="@+id/btnSpace" style="@style/KbKey" android:layout_weight="4" android:text="␣"/>
-
-<TextView android:id="@+id/btnEnter" style="@style/KbKey.Special" android:layout_weight="2" android:text="↵"/>
-</LinearLayout>
-</LinearLayout>
+</ScrollView>
