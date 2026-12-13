@@ -19,6 +19,10 @@ private val COMPOUND_VOWELS = mapOf(
 "ㅜㅔ" to "ㅞ",
 "ㅜㅣ" to "ㅟ",
 "ㅡㅣ" to "ㅢ",
+"ㅣㅏ" to "ㅑ",
+"ㅣㅓ" to "ㅕ",
+"ㅣㅗ" to "ㅛ",
+"ㅣㅜ" to "ㅠ",
 "ㅏㅣ" to "ㅐ",
 "ㅓㅣ" to "ㅔ"
 )
