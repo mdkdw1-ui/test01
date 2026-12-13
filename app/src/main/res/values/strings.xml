@@ -1,13 +1,8 @@
 <resources>
-<string name="app_name">Test01 Typo Keyboard</string>
-<string name="ime_name">오타 방지 키보드</string>
-<string name="enable_guide">1) 아래 버튼으로 키보드 설정 열기\n2) "오타 방지 키보드" 활성화\n3) 입력창에서 키보드 선택</string>
-<string name="open_ime_settings">키보드 설정 열기</string>
-<string name="open_ime_picker">키보드 선택창 열기</string>
-<string name="ai_settings_title">AI 교정 설정 (선택)</string>
-<string name="ai_endpoint_hint">엔드포인트 (예: https://api.openai.com/v1/chat/completions)</string>
-<string name="ai_key_hint">API Key</string>
-<string name="ai_model_hint">모델 (예: gpt-4o-mini)</string>
-<string name="save">저장</string>
-<string name="saved">저장됨</string>
+<string name="app_name">Test01</string>
+<string name="ime_name">Test01 키보드</string>
+<string name="subtype_en_us">English (US)</string>
+<string name="ime_info">아래 버튼으로 Test01 키보드를 활성화한 뒤, 다른 앱의 입력창에서 키보드를 Test01로 선택하세요.</string>
+<string name="btn_enable">1) 키보드 활성화 (설정 열기)</string>
+<string name="btn_switch">2) 키보드 선택</string>
 </resources>

@@ -11,16 +11,19 @@ defaultConfig {
 applicationId = "com.example.test01"
 minSdk = 24
 targetSdk = 34
-versionCode = 4
-versionName = "1.03"
+versionCode = 2
+versionName = "1.01"
 }
 
 signingConfigs {
 create("release") {
-storeFile = file(System.getenv("KEYSTORE_PATH") ?: "release.jks")
-storePassword = System.getenv("KEYSTORE_PASSWORD") ?: ""
-keyAlias = System.getenv("KEY_ALIAS") ?: "key"
-keyPassword = System.getenv("KEY_PASSWORD") ?: ""
+val keystorePath = System.getenv("KEYSTORE_PATH")
+if (keystorePath != null) {
+storeFile = file(keystorePath)
+storePassword = System.getenv("KEYSTORE_PASSWORD")
+keyAlias = System.getenv("KEY_ALIAS")
+keyPassword = System.getenv("KEY_PASSWORD")
+}
 }
 }
 
@@ -31,7 +34,9 @@ proguardFiles(
 getDefaultProguardFile("proguard-android-optimize.txt"),
 "proguard-rules.pro"
 )
+if (System.getenv("KEYSTORE_PATH") != null) {
 signingConfig = signingConfigs.getByName("release")
+}
 }
 }
 
@@ -48,6 +53,4 @@ jvmTarget = "17"
 dependencies {
 implementation("androidx.core:core-ktx:1.12.0")
 implementation("androidx.appcompat:appcompat:1.6.1")
-implementation("com.google.android.material:material:1.11.0")
-implementation("androidx.constraintlayout:constraintlayout:2.1.4")
 }
