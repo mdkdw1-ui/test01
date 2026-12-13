@@ -7,13 +7,11 @@ import android.os.Bundle
 import android.view.View
 import android.view.WindowManager
 import android.widget.EditText
-import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
-import kotlin.math.max
 
 class MainActivity : AppCompatActivity() {
 
@@ -48,7 +46,7 @@ v.setPadding(
 baseL + bars.left,
 baseT + bars.top,
 baseR + bars.right,
-baseB + max(bars.bottom, ime.bottom)
+baseB + maxOf(bars.bottom, ime.bottom)
 )
 insets
 }
