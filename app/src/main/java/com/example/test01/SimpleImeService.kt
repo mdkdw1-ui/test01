@@ -67,9 +67,9 @@ class SimpleImeService : InputMethodService() {
         listOf("⇧", "z", "x", "c", "v", "b", "n", "m", "⌫")
     )
     private val symbolRows = listOf(
-        listOf("!", "?", "@", "#", "$", "%", "^", "&", "*", "("),
-        listOf(")", "-", "_", "=", "+", "[", "]", "{", "}", ";"),
-        listOf(":", "'", "\"", "/", "\\", "|", "<", ">", "~", "⌫")
+        listOf("!", "?", "@", "#", "$", "%", "^", "&", "*", "-"),
+        listOf("(", ")", "[", "]", "{", "}", "<", ">", "_", "="),
+        listOf("+", ":", "'", "\"", "/", "\\", "|", "~", "`", "⌫")
     )
 
     override fun onCreateInputView(): View {
