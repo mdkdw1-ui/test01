@@ -226,13 +226,12 @@ class SimpleImeService : InputMethodService() {
                         weights = listOf(0.5f) + List(9) { 1f } + listOf(0.5f)
                     )
                 )
-                // zxcv 줄: 양쪽 기능키(⇧·⌫)는 반 칸 띄우고, 위 줄과 엇갈리게 둡니다.
+                // zxcv 줄: 양쪽 기능키(⇧·⌫)를 넓게, 글자 키는 위 줄과
+                // 같은 너비로 두고 약간 엇갈리게 배치합니다.
                 root.addView(
                     keyRow(
-                        listOf("⇧", "") + enRows[2].subList(1, 8) +
-                            listOf("", "⌫"),
-                        weights = listOf(1f, 0.5f) + List(7) { 1f } +
-                            listOf(0.5f, 1f)
+                        listOf("⇧") + enRows[2].subList(1, 8) + listOf("⌫"),
+                        weights = listOf(1.5f) + List(7) { 1f } + listOf(1.5f)
                     )
                 )
                 root.addView(bottomRow())
@@ -345,13 +344,7 @@ class SimpleImeService : InputMethodService() {
             }
             rowView.addView(btn)
         }
-        if (stagger >= 0 && stagger % 2 == 0) {
-            rowView.addView(View(this).apply {
-                layoutParams = LinearLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.MATCH_PARENT, 0.5f
-                )
-            })
-        } else if (weights == null && keys.size < gridUnits) {
+        if (weights == null && keys.size < gridUnits) {
             val spacerWeight = (gridUnits - keys.size) / 2f
             rowView.addView(View(this).apply {
                 layoutParams = LinearLayout.LayoutParams(
@@ -575,6 +568,14 @@ class SimpleImeService : InputMethodService() {
 
     private fun onBackspace() {
         val ic = currentInputConnection ?: return
+        // 전체 선택 등 선택 영역이 있으면 그 영역을 지웁니다.
+        val selected = ic.getSelectedText(0)
+        if (!selected.isNullOrEmpty()) {
+            composing = ""
+            pressHistory.clear()
+            ic.commitText("", 1)
+            return
+        }
         if (composing.isEmpty()) {
             ic.deleteSurroundingText(1, 0)
             return
