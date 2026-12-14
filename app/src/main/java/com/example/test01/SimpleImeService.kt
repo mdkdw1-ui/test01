@@ -150,7 +150,7 @@ class SimpleImeService : InputMethodService() {
         }, 320)
     }
 
-    override fun onInlineSuggestionsRequest(
+    override fun onCreateInlineSuggestionsRequest(
         uiExtras: Bundle
     ): InlineSuggestionsRequest? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
@@ -162,14 +162,16 @@ class SimpleImeService : InputMethodService() {
             .build()
     }
 
-    override fun onInlineSuggestionsResponse(response: InlineSuggestionsResponse) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
-        val strip = inlineStrip ?: return
+    override fun onInlineSuggestionsResponse(
+        response: InlineSuggestionsResponse
+    ): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
+        val strip = inlineStrip ?: return false
         strip.removeAllViews()
         val suggestions = response.inlineSuggestions
         if (suggestions.isEmpty()) {
             strip.visibility = View.GONE
-            return
+            return true
         }
         strip.visibility = View.VISIBLE
         for (suggestion in suggestions) {
@@ -179,6 +181,7 @@ class SimpleImeService : InputMethodService() {
                 if (view != null) strip.addView(view)
             }
         }
+        return true
     }
 
     private fun keyboardView(): View {
