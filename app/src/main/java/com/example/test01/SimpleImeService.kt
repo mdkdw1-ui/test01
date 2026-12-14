@@ -217,96 +217,16 @@ class SimpleImeService : InputMethodService() {
                 root.addView(bottomRow())
             }
             else -> {
-            // qwer 10키는 좌우 꽉 차게, asdf 9키는 윗줄과 같은 1f 칸 크기로
-            // 좌우 0.5f 여백을 두어 지그재그로 엇갈리게 배치합니다.
-            root.addView(
-            keyRow(
-            enRows[0],
-            weights = List(10) { 1f },
-            gridUnits = 10
-            )
-            )
-            root.addView(
-            keyRow(
-            enRows[1],
-            weights = List(9) { 1f },
-            gridUnits = 10,
-            leftSpacer = 0.5f
-            )
-            )
-            ---END===
-
-            =FILE: app/build.gradle.kts=
-            plugins {
-            id("com.android.application")
-            id("org.jetbrains.kotlin.android")
-            }
-
-            // 고정 서명 키: GitHub Secrets(KEYSTORE_BASE64 등)가 있으면 그 키로 서명해
-            // 덮어쓰기 업데이트가 가능하게 하고, 없으면 디버그 키로 폴백합니다.
-            // 버전은 0.01씩 올립니다 (1.01 -> 1.02 ...), versionCode도 함께 1씩 올립니다.
-            val ksFile = file(System.getenv("KEYSTORE_PATH") ?: "release.keystore")
-            val ksPassword = System.getenv("KEYSTORE_PASSWORD") ?: ""
-            val ksAlias = System.getenv("KEY_ALIAS") ?: ""
-            val ksKeyPassword = System.getenv("KEY_PASSWORD") ?: ""
-            val hasKeystore = ksFile.exists()
-
-            android {
-            namespace = "com.example.test01"
-            compileSdk = 34
-
-            defaultConfig {
-            applicationId = "com.example.test01"
-            minSdk = 24
-            targetSdk = 34
-            versionCode = 138
-            versionName = "1.38"
-            }
-
-            signingConfigs {
-            if (hasKeystore) {
-            create("release") {
-            storeFile = ksFile
-            storePassword = ksPassword
-            storeType = "PKCS12"
-            keyAlias = ksAlias
-            keyPassword = ksKeyPassword
-            }
-            }
-            }
-
-            buildTypes {
-            debug {
-            if (hasKeystore) {
-            signingConfig = signingConfigs.getByName("release")
-            }
-            }
-            release {
-            isMinifyEnabled = false
-            if (hasKeystore) {
-            signingConfig = signingConfigs.getByName("release")
-            }
-            }
-            }
-
-            compileOptions {
-            sourceCompatibility = JavaVersion.VERSION_17
-            targetCompatibility = JavaVersion.VERSION_17
-            }
-
-            kotlinOptions {
-            jvmTarget = "17"
-            }
-
-
-            }
-
-            dependencies {
-            implementation("androidx.core:core-ktx:1.12.0")
-            implementation("androidx.activity:activity-ktx:1.8.2")
-            implementation("androidx.appcompat:appcompat:1.7.0")
-            implementation("com.google.android.material:material:1.12.0")
-            }
+                // 첫째 줄(qwer 10키)과 둘째 줄(asdf 9키)의 글자 키 너비를
+                // 다르게 하고, 둘째 줄을 반 칸 밀어 약간 엇갈리게 배치합니다.
+                root.addView(keyRow(enRows[0], stagger = 0))
+                root.addView(
+                    keyRow(
+                        enRows[1],
+                        weights = List(9) { 1.05f },
+                        leftSpacer = 0.5f
+                    )
+                )
                 // zxcv 줄: 양쪽 기능키(⇧·⌫)는 반 칸 띄우고, 위 줄과 엇갈리게 둡니다.
                 root.addView(
                     keyRow(
