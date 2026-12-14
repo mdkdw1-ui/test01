@@ -646,7 +646,8 @@ val endpoint = prefs.getString("endpoint", "") ?: ""
 val apiKey = prefs.getString("api_key", "") ?: ""
 val model = prefs.getString("model", "") ?: ""
 if (aiEnabled() && !isSensitiveField() && word.none { it.isDigit() } && endpoint.isNotBlank() && apiKey.isNotBlank()) {
-ic.commitText("word ", 1) thread { val corrected = AiCorrector.correct(word, endpoint, apiKey, model) ?: TypoCorrector.correctWithPresses(word, presses) if (corrected != word) { mainHandler.post { val conn = currentInputConnection ?: return@post conn.deleteSurroundingText(word.length + 1, 0) conn.commitText("corrected ", 1)
+ic.commitText("
+corrected ", 1)
 }
 }
 }
