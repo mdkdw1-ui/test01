@@ -217,14 +217,13 @@ class SimpleImeService : InputMethodService() {
                 root.addView(bottomRow())
             }
             else -> {
-                // 첫째 줄(qwer 10키)과 둘째 줄(asdf 9키)의 글자 키 너비를
-                // 다르게 하고, 둘째 줄을 반 칸 밀어 약간 엇갈리게 배치합니다.
+                // qwer 10키 좌우 꽉 차게, asdf 9키는 같은 키 너비로
+                // 양쪽 반 칸 여백을 둬 약간 엇갈리게 배치합니다.
                 root.addView(keyRow(enRows[0], stagger = 0))
                 root.addView(
                     keyRow(
-                        enRows[1],
-                        weights = List(9) { 1.05f },
-                        leftSpacer = 0.5f
+                        listOf("") + enRows[1] + listOf(""),
+                        weights = listOf(0.5f) + List(9) { 1f } + listOf(0.5f)
                     )
                 )
                 // zxcv 줄: 양쪽 기능키(⇧·⌫)는 반 칸 띄우고, 위 줄과 엇갈리게 둡니다.
