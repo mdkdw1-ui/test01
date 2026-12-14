@@ -598,6 +598,18 @@ class SimpleImeService : InputMethodService() {
         pressHistory.clear()
     }
 
+    // 비밀번호 입력창에서는 AI 교정으로 내용을 밖으로 보내지 않습니다.
+    private fun isSensitiveField(): Boolean {
+        val type = currentInputEditorInfo?.inputType ?: return false
+        val variation = type and android.text.InputType.TYPE_MASK_VARIATION
+        val cls = type and android.text.InputType.TYPE_MASK_CLASS
+        return variation == android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD ||
+            variation == android.text.InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD ||
+            variation == android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
+            (cls == android.text.InputType.TYPE_CLASS_NUMBER &&
+                variation == android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD)
+    }
+
     private fun commitWordWithSpace() {
         val ic = currentInputConnection ?: return
         val word = composing
@@ -612,7 +624,7 @@ class SimpleImeService : InputMethodService() {
         val endpoint = prefs.getString("endpoint", "") ?: ""
         val apiKey = prefs.getString("api_key", "") ?: ""
         val model = prefs.getString("model", "") ?: ""
-        if (aiEnabled() && endpoint.isNotBlank() && apiKey.isNotBlank()) {
+        if (aiEnabled() && !isSensitiveField() && endpoint.isNotBlank() && apiKey.isNotBlank()) {
             ic.commitText("$word ", 1)
             thread {
                 val corrected = AiCorrector.correct(word, endpoint, apiKey, model)
@@ -640,7 +652,7 @@ class SimpleImeService : InputMethodService() {
         val endpoint = prefs.getString("endpoint", "") ?: ""
         val apiKey = prefs.getString("api_key", "") ?: ""
         val model = prefs.getString("model", "") ?: ""
-        if (endpoint.isNotBlank() && apiKey.isNotBlank()) {
+        if (aiEnabled() && !isSensitiveField() && endpoint.isNotBlank() && apiKey.isNotBlank()) {
             thread {
                 val corrected = AiCorrector.correct(before, endpoint, apiKey, model)
                 if (!corrected.isNullOrBlank() && corrected != before) {
