@@ -23,6 +23,124 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.updatePadding
+---찾기---
+val frame = FrameLayout(this)
+frame.addView(column)
+val preview = TextView(this).apply {
+---바꾸기---
+val frame = FrameLayout(this)
+frame.addView(column)
+ViewCompat.setOnApplyWindowInsetsListener(frame) { v, insets ->
+val bars = insets.getInsets(
+WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime()
+)
+v.updatePadding(bars.left, bars.top, bars.right, bars.bottom)
+insets
+}
+val preview = TextView(this).apply {
+---찾기---
+else -> {
+// 영문 세 줄 모두 10칸 기준으로 글자 키 크기를 같게 맞춥니다.
+root.addView(keyRow(enRows[0], stagger = 0))
+root.addView(
+keyRow(
+listOf("") + enRows[1] + listOf(""),
+weights = listOf(0.5f) + List(9) { 1f } + listOf(0.5f)
+)
+)
+---바꾸기---
+else -> {
+// 첫째 줄(10키)과 둘째 줄(9키)의 글자 키 너비를 다르게 하고 약간 엇갈리게 배치합니다.
+root.addView(
+keyRow(
+enRows[0],
+weights = List(10) { 0.96f },
+leftSpacer = 0.2f
+)
+)
+root.addView(
+keyRow(
+enRows[1],
+weights = List(9) { 1.04f },
+leftSpacer = 0.6f
+)
+)
+---END===
+
+=FILE: app/build.gradle.kts=
+plugins {
+id("com.android.application")
+id("org.jetbrains.kotlin.android")
+}
+
+// 고정 서명 키: GitHub Secrets(KEYSTORE_BASE64 등)가 있으면 그 키로 서명해
+// 덮어쓰기 업데이트가 가능하게 하고, 없으면 디버그 키로 폴백합니다.
+// 버전은 0.01씩 올립니다 (1.01 -> 1.02 ...), versionCode도 함께 1씩 올립니다.
+val ksFile = file(System.getenv("KEYSTORE_PATH") ?: "release.keystore")
+val ksPassword = System.getenv("KEYSTORE_PASSWORD") ?: ""
+val ksAlias = System.getenv("KEY_ALIAS") ?: ""
+val ksKeyPassword = System.getenv("KEY_PASSWORD") ?: ""
+val hasKeystore = ksFile.exists()
+
+android {
+namespace = "com.example.test01"
+compileSdk = 34
+
+defaultConfig {
+    applicationId = "com.example.test01"
+    minSdk = 24
+    targetSdk = 34
+    versionCode = 137
+    versionName = "1.37"
+}
+
+signingConfigs {
+    if (hasKeystore) {
+        create("release") {
+            storeFile = ksFile
+            storePassword = ksPassword
+            storeType = "PKCS12"
+            keyAlias = ksAlias
+            keyPassword = ksKeyPassword
+        }
+    }
+}
+
+buildTypes {
+    debug {
+        if (hasKeystore) {
+            signingConfig = signingConfigs.getByName("release")
+        }
+    }
+    release {
+        isMinifyEnabled = false
+        if (hasKeystore) {
+            signingConfig = signingConfigs.getByName("release")
+        }
+    }
+}
+
+compileOptions {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+kotlinOptions {
+    jvmTarget = "17"
+}
+
+
+}
+
+dependencies {
+implementation("androidx.core:core-ktx:1.12.0")
+implementation("androidx.activity:activity-ktx:1.8.2")
+implementation("androidx.appcompat:appcompat:1.7.0")
+implementation("com.google.android.material:material:1.12.0")
+}
 import android.util.Size
 import android.view.inputmethod.InlineSuggestionsRequest
 import android.view.inputmethod.InlineSuggestionsResponse
