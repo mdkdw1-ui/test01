@@ -218,7 +218,7 @@ class SimpleImeService : InputMethodService() {
             }
             else -> {
                 root.addView(keyRow(enRows[0], stagger = 0))
-                root.addView(keyRow(enRows[1] + listOf("?!"), stagger = 1))
+                root.addView(keyRow(enRows[1] + listOf(""), stagger = 1))
                 root.addView(keyRow(enRows[2], stagger = 2))
                 root.addView(bottomRow())
             }
