@@ -154,9 +154,18 @@ class SimpleImeService : InputMethodService() {
         uiExtras: Bundle
     ): InlineSuggestionsRequest? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        val style = androidx.autofill.inline.UiVersions.newStylesBuilder()
+            .setSingleIconChipStyle(
+                androidx.autofill.inline.v1.InlineSuggestionUi
+                    .newSingleIconChipStyle()
+            )
+            .setChipStyle(
+                androidx.autofill.inline.v1.InlineSuggestionUi.newChipStyle()
+            )
+            .build()
         val spec = InlinePresentationSpec.Builder(
             Size(dp(120), dp(40)), Size(dp(320), dp(44))
-        ).setStyle(Bundle()).build()
+        ).setStyle(style).build()
         return InlineSuggestionsRequest.Builder(listOf(spec))
             .setMaxSuggestionCount(6)
             .build()
@@ -603,6 +612,10 @@ class SimpleImeService : InputMethodService() {
         val type = currentInputEditorInfo?.inputType ?: return false
         val variation = type and android.text.InputType.TYPE_MASK_VARIATION
         val cls = type and android.text.InputType.TYPE_MASK_CLASS
+        if (cls == android.text.InputType.TYPE_CLASS_NUMBER ||
+            cls == android.text.InputType.TYPE_CLASS_PHONE ||
+            cls == android.text.InputType.TYPE_CLASS_DATETIME
+        ) return true
         return variation == android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD ||
             variation == android.text.InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD ||
             variation == android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
@@ -624,7 +637,7 @@ class SimpleImeService : InputMethodService() {
         val endpoint = prefs.getString("endpoint", "") ?: ""
         val apiKey = prefs.getString("api_key", "") ?: ""
         val model = prefs.getString("model", "") ?: ""
-        if (aiEnabled() && !isSensitiveField() && endpoint.isNotBlank() && apiKey.isNotBlank()) {
+        if (aiEnabled() && !isSensitiveField() && word.none { it.isDigit() } && endpoint.isNotBlank() && apiKey.isNotBlank()) {
             ic.commitText("$word ", 1)
             thread {
                 val corrected = AiCorrector.correct(word, endpoint, apiKey, model)
