@@ -24,6 +24,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -43,6 +44,8 @@ class SimpleImeService : InputMethodService() {
     private var backspaceRepeating = false
     private var speechRecognizer: SpeechRecognizer? = null
     private var voiceContinuous = false
+    private var keyPreview: TextView? = null
+    private val previewHandler = Handler(Looper.getMainLooper())
 
     private val numberRow = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
     private val koRows = listOf(
@@ -76,11 +79,46 @@ class SimpleImeService : InputMethodService() {
 
     override fun onCreateInputView(): View {
         rememberClipboard()
-        return when {
+        val content = when {
             clipboardMode -> clipboardView()
             punctuationMode -> punctuationView()
             else -> keyboardView()
         }
+        val frame = FrameLayout(this)
+        frame.addView(content)
+        val preview = TextView(this).apply {
+            textSize = 44f
+            setTextColor(0xFFFFFFFF.toInt())
+            gravity = Gravity.CENTER
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(0xEE3D5A80.toInt(), 0xEE2B3245.toInt())
+            ).apply { cornerRadius = dp(16).toFloat() }
+            elevation = dp(8).toFloat()
+            visibility = View.GONE
+            layoutParams = FrameLayout.LayoutParams(dp(84), dp(84)).apply {
+                gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                topMargin = dp(6)
+            }
+        }
+        keyPreview = preview
+        frame.addView(preview)
+        return frame
+    }
+
+    private fun showKeyPreview(key: String) {
+        val preview = keyPreview ?: return
+        preview.text = when (key) {
+            " " -> "space"
+            else -> key
+        }
+        preview.visibility = View.VISIBLE
+        preview.alpha = 1f
+        previewHandler.removeCallbacksAndMessages(null)
+        previewHandler.postDelayed({
+            preview.animate().alpha(0f).setDuration(180)
+                .withEndAction { preview.visibility = View.GONE }
+        }, 320)
     }
 
     private fun keyboardView(): View {
@@ -254,6 +292,7 @@ class SimpleImeService : InputMethodService() {
         btn.setOnTouchListener { _, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
+                    showKeyPreview(key)
                     longPressed = false
                     val runnable = Runnable {
                         longPressed = true
