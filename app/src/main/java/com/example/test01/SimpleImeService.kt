@@ -222,36 +222,34 @@ class SimpleImeService : InputMethodService() {
         }
         root.addView(keyRow(numberRow, heightDp = 50, stagger = 0))
         when {
-        symbolMode -> {
-        val rows = if (symbolPage2) symbolRows2 else symbolRows
-        root.addView(keyRow(rows[0], heightDp = 62, stagger = 0))
-        root.addView(keyRow(rows[1], heightDp = 62, stagger = 0))
-        root.addView(
-        keyRow(
-        rows[2],
-        weights = listOf(1.5f) + List(7) { 1f } + listOf(1.5f),
-        heightDp = 62
-        )
-        )
-        root.addView(bottomRow())
-        }
-        korean -> {
-        root.addView(keyRow(koRows[0], heightDp = 62, gridUnits = 8))
-        root.addView(keyRow(koRows[1], heightDp = 62, gridUnits = 8))
-        // ㅋ줄은 이전 위치 그대로, 백스페이스만 오른쪽 끝에 붙입니다.
-        root.addView(
-        keyRow(
-        koRows[2].dropLast(1) + listOf("", "⌫"),
-        weights = listOf(1f, 1f, 1f, 1f, 1f, 1f, 0.5f, 1f),
-        heightDp = 62,
-        gridUnits = 8,
-        leftSpacer = 0.5f
-        )
-        )
-        root.addView(bottomRow())
-        }
-        else -> {
-        ---END===
+            symbolMode -> {
+                val rows = if (symbolPage2) symbolRows2 else symbolRows
+                root.addView(keyRow(rows[0], stagger = 0))
+                root.addView(keyRow(rows[1], stagger = 0))
+                root.addView(
+                    keyRow(
+                        rows[2],
+                        weights = listOf(1.5f) + List(7) { 1f } + listOf(1.5f)
+                    )
+                )
+                root.addView(bottomRow())
+            }
+            korean -> {
+                root.addView(keyRow(koRows[0], heightDp = 60, gridUnits = 8))
+                root.addView(keyRow(koRows[1], heightDp = 60, gridUnits = 8))
+                // ㅋ줄은 이전 위치 그대로, 백스페이스만 오른쪽 끝에 붙입니다.
+                root.addView(
+                    keyRow(
+                        koRows[2].dropLast(1) + listOf("", "⌫"),
+                        weights = listOf(1f, 1f, 1f, 1f, 1f, 1f, 0.5f, 1f),
+                        heightDp = 60,
+                        gridUnits = 8,
+                        leftSpacer = 0.5f
+                    )
+                )
+                root.addView(bottomRow())
+            }
+            else -> {
                 // qwer 10키 좌우 꽉 차게, asdf 9키는 같은 키 너비로
                 // 양쪽 반 칸 여백을 둬 약간 엇갈리게 배치합니다.
                 root.addView(keyRow(enRows[0], stagger = 0))
@@ -292,7 +290,7 @@ class SimpleImeService : InputMethodService() {
     private fun keyRow(
         keys: List<String>,
         weights: List<Float>? = null,
-        heightDp: Int = 56,
+        heightDp: Int = 58,
         stagger: Int = -1,
         gridUnits: Int = 10,
         leftSpacer: Float = -1f
@@ -761,14 +759,14 @@ class SimpleImeService : InputMethodService() {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(64)
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(44)
             )
         }
         marks.forEach { mark ->
             row.addView(Button(this).apply {
                 text = mark
                 isAllCaps = false
-                textSize = 18f
+                textSize = 16f
                 setPadding(0, 0, 0, 0)
                 layoutParams = LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.MATCH_PARENT, 1f
@@ -788,7 +786,7 @@ class SimpleImeService : InputMethodService() {
             text = "← 키보드"
             isAllCaps = false
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(52)
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(40)
             )
             setOnClickListener {
                 punctuationMode = false
