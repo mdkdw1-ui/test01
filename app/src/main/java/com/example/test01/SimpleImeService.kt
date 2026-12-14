@@ -106,11 +106,26 @@ class SimpleImeService : InputMethodService() {
         return frame
     }
 
-    private fun showKeyPreview(key: String) {
+    private fun showKeyPreview(key: String, anchor: View? = null) {
         val preview = keyPreview ?: return
         preview.text = when (key) {
             " " -> "space"
             else -> key
+        }
+        // 누른 키 근처(바로 위)에 표시합니다.
+        if (anchor != null) {
+            val anchorLoc = IntArray(2)
+            anchor.getLocationOnScreen(anchorLoc)
+            val parent = preview.parent as? View
+            val parentLoc = IntArray(2)
+            parent?.getLocationOnScreen(parentLoc)
+            val params = preview.layoutParams as FrameLayout.LayoutParams
+            params.gravity = Gravity.TOP or Gravity.START
+            params.leftMargin = (anchorLoc[0] - parentLoc[0] +
+                anchor.width / 2 - dp(42)).coerceAtLeast(0)
+            params.topMargin = (anchorLoc[1] - parentLoc[1] - dp(90))
+                .coerceAtLeast(0)
+            preview.layoutParams = params
         }
         preview.visibility = View.VISIBLE
         preview.alpha = 1f
@@ -292,7 +307,7 @@ class SimpleImeService : InputMethodService() {
         btn.setOnTouchListener { _, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
-                    showKeyPreview(key)
+                    showKeyPreview(key, btn)
                     longPressed = false
                     val runnable = Runnable {
                         longPressed = true
