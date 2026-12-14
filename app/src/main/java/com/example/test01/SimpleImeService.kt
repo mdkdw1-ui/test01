@@ -23,6 +23,10 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
+import android.util.Size
+import android.view.inputmethod.InlineSuggestionsRequest
+import android.view.inputmethod.InlineSuggestionsResponse
+import android.widget.inline.InlinePresentationSpec
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -45,6 +49,7 @@ class SimpleImeService : InputMethodService() {
     private var speechRecognizer: SpeechRecognizer? = null
     private var voiceContinuous = false
     private var keyPreview: TextView? = null
+    private var inlineStrip: LinearLayout? = null
     private val previewHandler = Handler(Looper.getMainLooper())
 
     private val numberRow = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
@@ -84,8 +89,20 @@ class SimpleImeService : InputMethodService() {
             punctuationMode -> punctuationView()
             else -> keyboardView()
         }
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        val strip = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(6), dp(4), dp(6), dp(4))
+            visibility = View.GONE
+        }
+        inlineStrip = strip
+        column.addView(strip)
+        column.addView(content)
         val frame = FrameLayout(this)
-        frame.addView(content)
+        frame.addView(column)
         val preview = TextView(this).apply {
             textSize = 34f
             setTextColor(0xFFFFFFFF.toInt())
@@ -97,8 +114,7 @@ class SimpleImeService : InputMethodService() {
             elevation = dp(8).toFloat()
             visibility = View.GONE
             layoutParams = FrameLayout.LayoutParams(dp(64), dp(64)).apply {
-                gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-                topMargin = dp(6)
+                gravity = Gravity.TOP or Gravity.START
             }
         }
         keyPreview = preview
@@ -119,14 +135,11 @@ class SimpleImeService : InputMethodService() {
             val parent = preview.parent as? View
             val parentLoc = IntArray(2)
             parent?.getLocationOnScreen(parentLoc)
-            val params = preview.layoutParams as FrameLayout.LayoutParams
-            params.gravity = Gravity.TOP or Gravity.START
             // 누른 키 한가운데를 중심으로 확대되어 보이게 합니다.
-            params.leftMargin = (anchorLoc[0] - parentLoc[0] +
-                anchor.width / 2 - dp(32)).coerceAtLeast(0)
-            params.topMargin = (anchorLoc[1] - parentLoc[1] +
-                anchor.height / 2 - dp(32)).coerceAtLeast(0)
-            preview.layoutParams = params
+            preview.translationX = (anchorLoc[0] - parentLoc[0] +
+                anchor.width / 2 - dp(32)).coerceAtLeast(0).toFloat()
+            preview.translationY = (anchorLoc[1] - parentLoc[1] +
+                anchor.height / 2 - dp(32)).coerceAtLeast(0).toFloat()
         }
         preview.visibility = View.VISIBLE
         preview.alpha = 1f
@@ -135,6 +148,37 @@ class SimpleImeService : InputMethodService() {
             preview.animate().alpha(0f).setDuration(180)
                 .withEndAction { preview.visibility = View.GONE }
         }, 320)
+    }
+
+    override fun onInlineSuggestionsRequest(
+        uiExtras: Bundle
+    ): InlineSuggestionsRequest? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        val spec = InlinePresentationSpec.Builder(
+            Size(dp(120), dp(40)), Size(dp(320), dp(44))
+        ).setStyle(Bundle()).build()
+        return InlineSuggestionsRequest.Builder(listOf(spec))
+            .setMaxSuggestionCount(6)
+            .build()
+    }
+
+    override fun onInlineSuggestionsResponse(response: InlineSuggestionsResponse) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        val strip = inlineStrip ?: return
+        strip.removeAllViews()
+        val suggestions = response.inlineSuggestions
+        if (suggestions.isEmpty()) {
+            strip.visibility = View.GONE
+            return
+        }
+        strip.visibility = View.VISIBLE
+        for (suggestion in suggestions) {
+            suggestion.inflate(
+                this, Size(dp(280), dp(44)), mainExecutor
+            ) { view ->
+                if (view != null) strip.addView(view)
+            }
+        }
     }
 
     private fun keyboardView(): View {
