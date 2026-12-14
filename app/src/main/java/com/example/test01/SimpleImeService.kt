@@ -22,6 +22,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsets
 import android.view.inputmethod.EditorInfo
 import android.util.Size
 import android.view.inputmethod.InlineSuggestionsRequest
@@ -119,6 +120,16 @@ class SimpleImeService : InputMethodService() {
         column.addView(content)
         val frame = FrameLayout(this)
         frame.addView(column)
+        // 시스템 내비게이션 바와 겹치지 않도록 루트 뷰에 여백 적용
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        frame.setOnApplyWindowInsetsListener { v, insets ->
+        val bars = insets.getInsets(
+        WindowInsets.Type.systemBars() or WindowInsets.Type.ime()
+        )
+        v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+        insets
+        }
+        }
         val preview = TextView(this).apply {
             textSize = 34f
             setTextColor(0xFFFFFFFF.toInt())
@@ -209,7 +220,7 @@ class SimpleImeService : InputMethodService() {
             )
             setPadding(4, 4, 4, 4)
         }
-        root.addView(keyRow(numberRow, heightDp = 44, stagger = 0))
+        root.addView(keyRow(numberRow, heightDp = 48, stagger = 0))
         when {
             symbolMode -> {
                 val rows = if (symbolPage2) symbolRows2 else symbolRows
@@ -224,14 +235,14 @@ class SimpleImeService : InputMethodService() {
                 root.addView(bottomRow())
             }
             korean -> {
-                root.addView(keyRow(koRows[0], heightDp = 54, gridUnits = 8))
-                root.addView(keyRow(koRows[1], heightDp = 54, gridUnits = 8))
+                root.addView(keyRow(koRows[0], heightDp = 58, gridUnits = 8))
+                root.addView(keyRow(koRows[1], heightDp = 58, gridUnits = 8))
                 // ㅋ줄은 이전 위치 그대로, 백스페이스만 오른쪽 끝에 붙입니다.
                 root.addView(
                     keyRow(
                         koRows[2].dropLast(1) + listOf("", "⌫"),
                         weights = listOf(1f, 1f, 1f, 1f, 1f, 1f, 0.5f, 1f),
-                        heightDp = 54,
+                        heightDp = 58,
                         gridUnits = 8,
                         leftSpacer = 0.5f
                     )
