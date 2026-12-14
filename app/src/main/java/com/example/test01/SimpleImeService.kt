@@ -217,9 +217,23 @@ class SimpleImeService : InputMethodService() {
                 root.addView(bottomRow())
             }
             else -> {
+                // 영문 세 줄 모두 10칸 기준으로 글자 키 크기를 같게 맞춥니다.
                 root.addView(keyRow(enRows[0], stagger = 0))
-                root.addView(keyRow(enRows[1] + listOf(""), stagger = 1))
-                root.addView(keyRow(enRows[2], stagger = 2))
+                root.addView(
+                    keyRow(
+                        listOf("") + enRows[1] + listOf(""),
+                        weights = listOf(0.5f) + List(9) { 1f } + listOf(0.5f)
+                    )
+                )
+                // zxcv 줄: 양쪽 기능키(⇧·⌫)는 반 칸 띄우고, 위 줄과 엇갈리게 둡니다.
+                root.addView(
+                    keyRow(
+                        listOf("⇧", "") + enRows[2].subList(1, 8) +
+                            listOf("", "⌫"),
+                        weights = listOf(1f, 0.5f) + List(7) { 1f } +
+                            listOf(0.5f, 1f)
+                    )
+                )
                 root.addView(bottomRow())
             }
         }
