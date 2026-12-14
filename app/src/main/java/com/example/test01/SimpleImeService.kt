@@ -42,6 +42,7 @@ class SimpleImeService : InputMethodService() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var backspaceRepeating = false
     private var speechRecognizer: SpeechRecognizer? = null
+    private var voiceContinuous = false
 
     private val numberRow = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
     private val koRows = listOf(
@@ -394,6 +395,7 @@ class SimpleImeService : InputMethodService() {
         when (key) {
             "⌫" -> onBackspace()
             "⏎" -> {
+                if (voiceContinuous) stopVoiceInput()
                 finishComposing()
                 ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
                 ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
@@ -610,7 +612,24 @@ class SimpleImeService : InputMethodService() {
     // ---------- 음성 인식 ----------
 
     private fun startVoiceInput() {
+        if (voiceContinuous) {
+            stopVoiceInput()
+            return
+        }
+        voiceContinuous = true
         finishComposing()
+        listenOnce()
+    }
+
+    private fun stopVoiceInput() {
+        voiceContinuous = false
+        speechRecognizer?.stopListening()
+        speechRecognizer?.destroy()
+        speechRecognizer = null
+        Toast.makeText(this, "음성 인식 종료", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun listenOnce() {
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             Toast.makeText(this, "음성 인식을 쓸 수 없습니다", Toast.LENGTH_SHORT).show()
             return
@@ -621,7 +640,9 @@ class SimpleImeService : InputMethodService() {
         recognizer.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {
                 Toast.makeText(
-                    this@SimpleImeService, "말씀하세요", Toast.LENGTH_SHORT
+                    this@SimpleImeService,
+                    "말씀하세요 · 🎤나 엔터로 종료",
+                    Toast.LENGTH_SHORT
                 ).show()
             }
             override fun onBeginningOfSpeech() {}
@@ -629,6 +650,14 @@ class SimpleImeService : InputMethodService() {
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() {}
             override fun onError(error: Int) {
+                if (voiceContinuous &&
+                    (error == SpeechRecognizer.ERROR_NO_MATCH ||
+                        error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)
+                ) {
+                    listenOnce()
+                    return
+                }
+                voiceContinuous = false
                 val message = when (error) {
                     SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
                         "마이크 권한이 필요합니다. 앱을 열어 권한을 허용하세요"
@@ -646,6 +675,7 @@ class SimpleImeService : InputMethodService() {
                 if (!text.isNullOrBlank()) {
                     currentInputConnection?.commitText(text, 1)
                 }
+                if (voiceContinuous) listenOnce()
             }
             override fun onPartialResults(partialResults: Bundle?) {}
             override fun onEvent(eventType: Int, params: Bundle?) {}
@@ -724,8 +754,11 @@ class SimpleImeService : InputMethodService() {
         rememberClipboard()
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(0xFF222222.toInt())
-            setPadding(4, 4, 4, 4)
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(0xFF2B3245.toInt(), 0xFF171B26.toInt())
+            )
+            setPadding(dp(8), dp(8), dp(8), dp(8))
         }
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -773,9 +806,20 @@ class SimpleImeService : InputMethodService() {
                     isAllCaps = false
                     gravity = Gravity.START or Gravity.CENTER_VERTICAL
                     setPadding(dp(12), 0, dp(12), 0)
+                    background = GradientDrawable(
+                        GradientDrawable.Orientation.TOP_BOTTOM,
+                        intArrayOf(0xFF3D465E.toInt(), 0xFF2A3040.toInt())
+                    ).apply {
+                        cornerRadius = dp(12).toFloat()
+                        setStroke(dp(1), 0xFF4A5570.toInt())
+                    }
+                    elevation = dp(4).toFloat()
+                    setTextColor(0xFFF4F6FB.toInt())
                     layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, dp(52)
-                    )
+                    ).apply {
+                        setMargins(0, dp(4), 0, dp(4))
+                    }
                     setOnClickListener {
                         vibrate()
                         currentInputConnection?.commitText(item, 1)
