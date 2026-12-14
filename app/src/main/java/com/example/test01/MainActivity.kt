@@ -56,6 +56,19 @@ class MainActivity : AppCompatActivity() {
             imm.showInputMethodPicker()
         }
 
+        // 삼성 패스를 기본 자동완성 서비스로 고를 수 있게 설정 화면을 엽니다.
+        findViewById<Button>(R.id.btn_autofill).setOnClickListener {
+            try {
+                startActivity(
+                    Intent(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE).apply {
+                        data = android.net.Uri.parse("package:$packageName")
+                    }
+                )
+            } catch (e: Exception) {
+                startActivity(Intent(Settings.ACTION_SETTINGS))
+            }
+        }
+
         val prefs = getSharedPreferences("ai_prefs", MODE_PRIVATE)
         val endpointInput = findViewById<EditText>(R.id.et_endpoint)
         val modelInput = findViewById<EditText>(R.id.et_model)
