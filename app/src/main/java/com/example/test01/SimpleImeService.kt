@@ -87,7 +87,7 @@ class SimpleImeService : InputMethodService() {
         val frame = FrameLayout(this)
         frame.addView(content)
         val preview = TextView(this).apply {
-            textSize = 44f
+            textSize = 34f
             setTextColor(0xFFFFFFFF.toInt())
             gravity = Gravity.CENTER
             background = GradientDrawable(
@@ -96,7 +96,7 @@ class SimpleImeService : InputMethodService() {
             ).apply { cornerRadius = dp(16).toFloat() }
             elevation = dp(8).toFloat()
             visibility = View.GONE
-            layoutParams = FrameLayout.LayoutParams(dp(84), dp(84)).apply {
+            layoutParams = FrameLayout.LayoutParams(dp(64), dp(64)).apply {
                 gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
                 topMargin = dp(6)
             }
@@ -121,10 +121,11 @@ class SimpleImeService : InputMethodService() {
             parent?.getLocationOnScreen(parentLoc)
             val params = preview.layoutParams as FrameLayout.LayoutParams
             params.gravity = Gravity.TOP or Gravity.START
+            // 누른 키 한가운데를 중심으로 확대되어 보이게 합니다.
             params.leftMargin = (anchorLoc[0] - parentLoc[0] +
-                anchor.width / 2 - dp(42)).coerceAtLeast(0)
-            params.topMargin = (anchorLoc[1] - parentLoc[1] - dp(90))
-                .coerceAtLeast(0)
+                anchor.width / 2 - dp(32)).coerceAtLeast(0)
+            params.topMargin = (anchorLoc[1] - parentLoc[1] +
+                anchor.height / 2 - dp(32)).coerceAtLeast(0)
             preview.layoutParams = params
         }
         preview.visibility = View.VISIBLE
