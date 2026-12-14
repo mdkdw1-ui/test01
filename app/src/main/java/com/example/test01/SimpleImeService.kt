@@ -42,6 +42,7 @@ class SimpleImeService : InputMethodService() {
     private var symbolMode = false
     private var clipboardMode = false
     private var punctuationMode = false
+    private var symbolPage2 = false
     private var composing = ""
     private val pressHistory = mutableListOf<String>()
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -76,11 +77,26 @@ class SimpleImeService : InputMethodService() {
         listOf("a", "s", "d", "f", "g", "h", "j", "k", "l"),
         listOf("⇧", "z", "x", "c", "v", "b", "n", "m", "⌫")
     )
+    // !#1 기호 배치 (사진 기준)
     private val symbolRows = listOf(
-        listOf("!", "?", "@", "#", "$", "%", "^", "&", "*", "-"),
-        listOf("(", ")", "[", "]", "{", "}", "<", ">", "_", "="),
-        listOf("+", ":", "'", "\"", "/", "\\", "|", "~", "`", "⌫")
+        listOf("+", "×", "÷", "=", "/", "_", "<", ">", "[", "]"),
+        listOf("!", "@", "#", "₩", "%", "^", "&", "*", "(", ")"),
+        listOf("1/2", "-", "'", "\"", ":", ";", ",", "?", "⌫")
     )
+    private val symbolRows2 = listOf(
+        listOf("{", "}", "$", "\\", "|", "~", "`", "•", "○", "●"),
+        listOf("■", "□", "▲", "△", "▼", "▽", "◆", "◇", "★", "☆"),
+        listOf("2/2", "←", "→", "↑", "↓", "♥", "♡", "♪", "⌫")
+    )
+
+    private fun lastPunct(): String =
+        getSharedPreferences("kb_prefs", MODE_PRIVATE)
+            .getString("last_punct", ".") ?: "."
+
+    private fun setLastPunct(mark: String) {
+        getSharedPreferences("kb_prefs", MODE_PRIVATE)
+            .edit().putString("last_punct", mark).apply()
+    }
 
     override fun onCreateInputView(): View {
         rememberClipboard()
@@ -196,9 +212,15 @@ class SimpleImeService : InputMethodService() {
         root.addView(keyRow(numberRow, heightDp = 44, stagger = 0))
         when {
             symbolMode -> {
-                symbolRows.take(2).forEachIndexed { index, row ->
-                    root.addView(keyRow(row, stagger = index + 1))
-                }
+                val rows = if (symbolPage2) symbolRows2 else symbolRows
+                root.addView(keyRow(rows[0], stagger = 0))
+                root.addView(keyRow(rows[1], stagger = 0))
+                root.addView(
+                    keyRow(
+                        rows[2],
+                        weights = listOf(1.5f) + List(7) { 1f } + listOf(1.5f)
+                    )
+                )
                 root.addView(bottomRow())
             }
             korean -> {
@@ -241,10 +263,18 @@ class SimpleImeService : InputMethodService() {
     }
 
     /** 아래 줄: 한글/영어/기호 모두 같은 위치 */
-    private fun bottomRow(): LinearLayout = keyRow(
-        listOf("?!", "한/영", "📋", " ", ".", "🎤", "⏎"),
-        weights = listOf(1f, 1f, 1f, 3f, 1f, 1f, 1f)
-    )
+    private fun bottomRow(): LinearLayout =
+        if (symbolMode) {
+            keyRow(
+                listOf("가", "한/영", ",", " ", lastPunct(), "⏎"),
+                weights = listOf(1.5f, 1f, 1f, 4f, 1f, 1.5f)
+            )
+        } else {
+            keyRow(
+                listOf("?!", "한/영", "📋", " ", lastPunct(), "🎤", "⏎"),
+                weights = listOf(1f, 1f, 1f, 3f, 1f, 1f, 1f)
+            )
+        }
 
     private fun keyRow(
         keys: List<String>,
@@ -317,7 +347,7 @@ class SimpleImeService : InputMethodService() {
             if (key == "⌫") attachBackspaceRepeat(btn)
             else {
                 attachKeyTouch(btn, key)
-                if (key == ".") {
+                if (key in listOf(".", ",", "!", "?")) {
                     btn.setOnLongClickListener {
                         vibrate()
                         finishComposing()
@@ -524,6 +554,17 @@ class SimpleImeService : InputMethodService() {
             "?!" -> {
                 finishComposing()
                 symbolMode = !symbolMode
+                symbolPage2 = false
+                setInputView(onCreateInputView())
+            }
+            "가" -> {
+                finishComposing()
+                symbolMode = false
+                symbolPage2 = false
+                setInputView(onCreateInputView())
+            }
+            "1/2", "2/2" -> {
+                symbolPage2 = !symbolPage2
                 setInputView(onCreateInputView())
             }
             "🎤" -> startVoiceInput()
@@ -540,7 +581,7 @@ class SimpleImeService : InputMethodService() {
             " " -> commitWordWithSpace()
             else -> {
                 if (symbolMode || key.length == 1 && key[0].isDigit() ||
-                    key in listOf(",", ".")
+                    key in listOf(",", ".", "!", "?")
                 ) {
                     finishComposing()
                     ic.commitText(key, 1)
@@ -703,7 +744,7 @@ class SimpleImeService : InputMethodService() {
             )
             setPadding(4, 4, 4, 4)
         }
-        val marks = listOf("?", "!", ",", ".", ";", ":", "'", "\"", "(", ")")
+        val marks = listOf(".", ",", "!", "?")
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
@@ -722,6 +763,7 @@ class SimpleImeService : InputMethodService() {
                 styleKey(this, mark)
                 setOnClickListener {
                     vibrate()
+                    setLastPunct(mark)
                     currentInputConnection?.commitText(mark, 1)
                     punctuationMode = false
                     setInputView(onCreateInputView())
