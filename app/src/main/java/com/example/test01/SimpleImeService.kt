@@ -154,18 +154,9 @@ class SimpleImeService : InputMethodService() {
         uiExtras: Bundle
     ): InlineSuggestionsRequest? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
-        val style = androidx.autofill.inline.UiVersions.newStylesBuilder()
-            .setSingleIconChipStyle(
-                androidx.autofill.inline.v1.InlineSuggestionUi
-                    .newSingleIconChipStyle()
-            )
-            .setChipStyle(
-                androidx.autofill.inline.v1.InlineSuggestionUi.newChipStyle()
-            )
-            .build()
         val spec = InlinePresentationSpec.Builder(
             Size(dp(120), dp(40)), Size(dp(320), dp(44))
-        ).setStyle(style).build()
+        ).setStyle(Bundle()).build()
         return InlineSuggestionsRequest.Builder(listOf(spec))
             .setMaxSuggestionCount(6)
             .build()
