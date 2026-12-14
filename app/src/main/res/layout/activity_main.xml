@@ -31,6 +31,12 @@
             android:layout_height="wrap_content"
             android:text="@string/btn_switch" />
 
+        <Button
+            android:id="@+id/btn_autofill"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="삼성 패스 자동완성 설정" />
+
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
