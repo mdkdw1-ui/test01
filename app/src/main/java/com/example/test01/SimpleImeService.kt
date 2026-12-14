@@ -220,35 +220,37 @@ class SimpleImeService : InputMethodService() {
             )
             setPadding(4, 4, 4, 4)
         }
-        root.addView(keyRow(numberRow, heightDp = 48, stagger = 0))
+        root.addView(keyRow(numberRow, heightDp = 50, stagger = 0))
         when {
-            symbolMode -> {
-                val rows = if (symbolPage2) symbolRows2 else symbolRows
-                root.addView(keyRow(rows[0], stagger = 0))
-                root.addView(keyRow(rows[1], stagger = 0))
-                root.addView(
-                    keyRow(
-                        rows[2],
-                        weights = listOf(1.5f) + List(7) { 1f } + listOf(1.5f)
-                    )
-                )
-                root.addView(bottomRow())
-            }
-            korean -> {
-                root.addView(keyRow(koRows[0], heightDp = 58, gridUnits = 8))
-                root.addView(keyRow(koRows[1], heightDp = 58, gridUnits = 8))
-                // ㅋ줄은 이전 위치 그대로, 백스페이스만 오른쪽 끝에 붙입니다.
-                root.addView(
-                    keyRow(
-                        koRows[2].dropLast(1) + listOf("", "⌫"),
-                        weights = listOf(1f, 1f, 1f, 1f, 1f, 1f, 0.5f, 1f),
-                        heightDp = 58,
-                        gridUnits = 8,
-                        leftSpacer = 0.5f
-                    )
-                )
-                root.addView(bottomRow())
-            }
+        symbolMode -> {
+        val rows = if (symbolPage2) symbolRows2 else symbolRows
+        root.addView(keyRow(rows[0], heightDp = 62, stagger = 0))
+        root.addView(keyRow(rows[1], heightDp = 62, stagger = 0))
+        root.addView(
+        keyRow(
+        rows[2],
+        weights = listOf(1.5f) + List(7) { 1f } + listOf(1.5f),
+        heightDp = 62
+        )
+        )
+        root.addView(bottomRow())
+        }
+        korean -> {
+        root.addView(keyRow(koRows[0], heightDp = 62, gridUnits = 8))
+        root.addView(keyRow(koRows[1], heightDp = 62, gridUnits = 8))
+        // ㅋ줄은 이전 위치 그대로, 백스페이스만 오른쪽 끝에 붙입니다.
+        root.addView(
+        keyRow(
+        koRows[2].dropLast(1) + listOf("", "⌫"),
+        weights = listOf(1f, 1f, 1f, 1f, 1f, 1f, 0.5f, 1f),
+        heightDp = 62,
+        gridUnits = 8,
+        leftSpacer = 0.5f
+        )
+        )
+        root.addView(bottomRow())
+        }
+        ---END===
             else -> {
                 // qwer 10키 좌우 꽉 차게, asdf 9키는 같은 키 너비로
                 // 양쪽 반 칸 여백을 둬 약간 엇갈리게 배치합니다.
