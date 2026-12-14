@@ -250,8 +250,8 @@ class SimpleImeService : InputMethodService() {
         )
         root.addView(bottomRow())
         }
+        else -> {
         ---END===
-            else -> {
                 // qwer 10키 좌우 꽉 차게, asdf 9키는 같은 키 너비로
                 // 양쪽 반 칸 여백을 둬 약간 엇갈리게 배치합니다.
                 root.addView(keyRow(enRows[0], stagger = 0))
