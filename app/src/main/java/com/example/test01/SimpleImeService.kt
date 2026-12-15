@@ -556,16 +556,43 @@ class SimpleImeService : InputMethodService() {
                     newSelStart != composingEnd))
         ) {
             // 단모음·단자음·쌍자음 자동 교정은 커서를 옮겨 확정할 때도
-            // 똑같이 적용하고, 추천 줄도 함께 비웁니다.
+            // 똑같이 적용하고, 추천 줄도 함께 비웁니다. 맞춤법은
+            // 자동 교체하지 않습니다(autoOnly).
             val ic = currentInputConnection
-            if (ic != null && shouldAutoCorrect(composing, pressHistory)) {
-                val corrected =
-                    TypoCorrector.correctWithPresses(composing, pressHistory)
+            val regionStart = if (candidatesStart >= 0) candidatesStart
+                else composingStart
+            val regionEnd = if (candidatesStart >= 0) candidatesEnd
+                else composingEnd
+            var lengthDelta = 0
+            if (ic != null && regionStart >= 0 &&
+                shouldAutoCorrect(composing, pressHistory)
+            ) {
+                val corrected = TypoCorrector.correctWithPresses(
+                    composing, pressHistory, autoOnly = true
+                )
                 if (corrected != composing) {
+                    // 바깥을 탭하면 에디터가 조합 영역을 이미 해제한
+                    // 상태라, 영역을 복원하지 않고 setComposingText를
+                    // 부르면 교정본이 탭한 위치에 복제됩니다.
+                    if (candidatesStart < 0 && regionEnd > regionStart) {
+                        ic.setComposingRegion(regionStart, regionEnd)
+                    }
                     ic.setComposingText(corrected, 1)
+                    lengthDelta = corrected.length - composing.length
                 }
             }
             ic?.finishComposingText()
+            // 확정 과정에서 커서가 단어 끝으로 가 버리므로, 사용자가
+            // 탭한 위치로 되돌립니다. 교정으로 길이가 바뀌었으면
+            // 조합 영역 뒤 위치만 그만큼 밀어 줍니다.
+            if (ic != null && regionStart >= 0) {
+                fun adjusted(pos: Int): Int = when {
+                    pos <= regionStart -> pos
+                    pos >= regionEnd -> pos + lengthDelta
+                    else -> minOf(pos, regionStart + composing.length + lengthDelta)
+                }
+                ic.setSelection(adjusted(newSelStart), adjusted(newSelEnd))
+            }
             composing = ""
             composingStart = -1
             composingEnd = -1
@@ -664,7 +691,7 @@ class SimpleImeService : InputMethodService() {
                             pressHistory[pressHistory.lastIndex - 1]
                     if (standaloneJamo || doublePress) {
                         val corrected = TypoCorrector.correctWithPresses(
-                            composing, pressHistory
+                            composing, pressHistory, autoOnly = true
                         )
                         if (corrected != composing) composing = corrected
                     }
@@ -775,7 +802,9 @@ class SimpleImeService : InputMethodService() {
         if (composing.isNotEmpty()) {
             ic.commitText(
                 if (shouldAutoCorrect(composing, pressHistory)) {
-                    TypoCorrector.correctWithPresses(composing, pressHistory)
+                    TypoCorrector.correctWithPresses(
+                        composing, pressHistory, autoOnly = true
+                    )
                 } else composing,
                 1
             )
@@ -823,7 +852,9 @@ class SimpleImeService : InputMethodService() {
             ic.commitText("$word ", 1)
             thread {
                 val corrected = AiCorrector.correct(word, endpoint, apiKey, model)
-                    ?: TypoCorrector.correctWithPresses(word, presses)
+                    ?: TypoCorrector.correctWithPresses(
+                        word, presses, autoOnly = true
+                    )
                 if (corrected != word) {
                     mainHandler.post {
                         val conn = currentInputConnection ?: return@post
@@ -834,7 +865,9 @@ class SimpleImeService : InputMethodService() {
             }
         } else {
             val committed = if (shouldAutoCorrect(word, presses)) {
-                TypoCorrector.correctWithPresses(word, presses)
+                TypoCorrector.correctWithPresses(
+                    word, presses, autoOnly = true
+                )
             } else word
             ic.commitText(committed + " ", 1)
         }
