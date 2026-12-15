@@ -770,10 +770,59 @@ class SimpleImeService : InputMethodService() {
         return false
     }
 
+    // 맥락에 따른 다음 단어 추천 (앞 단어 -> 자주 이어지는 말)
+    private val nextWords = mapOf(
+        "감사" to listOf("합니다", "해요"),
+        "죄송" to listOf("합니다", "해요"),
+        "안녕" to listOf("하세요", "하십니까"),
+        "오늘" to listOf("날씨", "저녁", "밤", "하루"),
+        "내일" to listOf("아침", "저녁", "봐요", "만나요"),
+        "지금" to listOf("바로", "어디", "뭐해요"),
+        "정말" to listOf("감사합니다", "좋아요", "미안해요"),
+        "너무" to listOf("좋아요", "많아요", "힘들어요"),
+        "같이" to listOf("가요", "먹어요", "해요"),
+        "먼저" to listOf("갈게요", "먹어요", "하세요"),
+        "나중에" to listOf("봐요", "연락해요", "해요"),
+        "확인" to listOf("했어요", "해주세요", "부탁해요"),
+        "수정" to listOf("했어요", "해주세요", "부탁해요"),
+        "빌드" to listOf("성공", "실패", "해줘"),
+        "키보드" to listOf("오타", "수정", "추천"),
+        "추천" to listOf("단어", "해줘", "부탁해요"),
+        "맞춤법" to listOf("교정", "검사", "추천"),
+        "오타" to listOf("수정", "교정", "때문에"),
+        "마침표" to listOf("팝업", "키", "선택"),
+        "숫자" to listOf("줄", "키", "입력")
+    )
+
     private fun refreshSuggestions() {
         val strip = suggestionStrip ?: return
         strip.removeAllViews()
-        if (composing.isEmpty()) return
+        if (composing.isEmpty()) {
+            // 조합 중이 아니면 앞 단어 맥락으로 다음 단어를 추천합니다.
+            val before = currentInputConnection
+                ?.getTextBeforeCursor(50, 0)?.toString() ?: return
+            val lastWord = before.trim().split(" ").lastOrNull() ?: return
+            val next = nextWords[lastWord] ?: return
+            next.forEach { candidate ->
+                strip.addView(Button(this).apply {
+                    text = candidate
+                    isAllCaps = false
+                    textSize = 15f
+                    setPadding(dp(10), 0, dp(10), 0)
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                    styleKey(this, candidate)
+                    setOnClickListener {
+                        vibrate()
+                        currentInputConnection?.commitText(candidate + " ", 1)
+                        refreshSuggestions()
+                    }
+                })
+            }
+            return
+        }
         val corrected = TypoCorrector.correctWithPresses(composing, pressHistory)
         val candidates = listOf(composing, corrected).distinct()
         candidates.forEach { candidate ->

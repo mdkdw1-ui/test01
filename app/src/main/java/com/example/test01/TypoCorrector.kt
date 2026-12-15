@@ -270,9 +270,19 @@ private fun composePresses(presses: List<String>): String {
  * 옆 키를 잘못 눌렀다고 보고 후보를 만들어, 사전에 있거나
  * 이상한 글자가 사라지는 후보가 있으면 그걸로 바꿉니다.
  */
-fun correctWithPresses(word: String, presses: List<String>): String {
-    val basic = correct(word)
-    if (basic != word) return basic
+fun correctWithPresses(
+    word: String,
+    presses: List<String>,
+    autoOnly: Boolean = false
+): String {
+    // autoOnly(묻지 않고 고치는 경로)에서는 맞춤법 사전 교정을
+    // 적용하지 않습니다. 맞춤법은 추천 줄에서 골라야 바뀝니다.
+    // 예전에는 쌍자음 기록만 있어도 "때무네"가 "때문에"로
+    // 자동 교체됐습니다.
+    if (!autoOnly) {
+        val basic = correct(word)
+        if (basic != word) return basic
+    }
     if (presses.size < 2 || word in koDict) return word
     val wordWeird = isWeird(word)
     var best: String? = null
@@ -298,6 +308,11 @@ fun correctWithPresses(word: String, presses: List<String>): String {
             }
         }
     }
+    // 옆 키 후보는 맞춤법 교정에 가까우므로, 자동 경로에서는
+    // 단자모처럼 이상한 글자가 사라지는 경우에만 씁니다.
+    if (autoOnly && !wordWeird) {
+        return if (best != null && bestScore >= 5) best else word
+    }
     for (i in presses.indices) {
         val pos = keyPositions[presses[i]] ?: continue
         for ((key, other) in keyPositions) {
@@ -309,6 +324,7 @@ fun correctWithPresses(word: String, presses: List<String>): String {
             candidatePresses[i] = key
             val candidate = composePresses(candidatePresses)
             if (candidate == word || candidate.length != word.length) continue
+            if (autoOnly && isWeird(candidate)) continue
             var score = 0
             if (candidate in koDict) score += 30
             if (wordWeird && !isWeird(candidate)) score += 5
