@@ -545,6 +545,21 @@ class SimpleImeService : InputMethodService() {
         // 알던 조합 영역을 잃습니다. 그 상태로 백스페이스를 누르면
         // setComposingText가 커서 위치에 글자를 다시 넣어 버리므로,
         // 유효한 영역이 올 때만 갱신하고 -1이면 이전 영역을 유지합니다.
+        // 커서를 클릭해 옮기면 조합을 확정합니다. 그래야 백스페이스가
+        // 원래 위치가 아니라 옮긴 커서에서 지웁니다.
+        if (composing.isNotEmpty() &&
+            ((candidatesStart >= 0 &&
+                (newSelStart < candidatesStart || newSelStart > candidatesEnd)) ||
+                (candidatesStart < 0 && newSelStart != oldSelStart &&
+                    newSelStart != composingEnd))
+        ) {
+            currentInputConnection?.finishComposingText()
+            composing = ""
+            composingStart = -1
+            composingEnd = -1
+            pressHistory.clear()
+            return
+        }
         if (candidatesStart >= 0 && candidatesEnd > candidatesStart) {
             composingStart = candidatesStart
             composingEnd = candidatesEnd
@@ -850,8 +865,8 @@ class SimpleImeService : InputMethodService() {
             background = GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
                 intArrayOf(0xFF2B3245.toInt(), 0xFF171B26.toInt())
-            )
-            setPadding(4, 4, 4, 4)
+            ).apply { cornerRadius = dp(18).toFloat() }
+            setPadding(dp(10), dp(10), dp(10), dp(10))
         }
         val marks = listOf("#", "*", "♡", "^", "~", "@", "'", "!", "?", ",", ".", ";", ":")
         marks.chunked(7).forEach { chunk ->
