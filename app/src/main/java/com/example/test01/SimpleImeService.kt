@@ -547,17 +547,30 @@ class SimpleImeService : InputMethodService() {
         // 유효한 영역이 올 때만 갱신하고 -1이면 이전 영역을 유지합니다.
         // 커서를 클릭해 옮기면 조합을 확정합니다. 그래야 백스페이스가
         // 원래 위치가 아니라 옮긴 커서에서 지웁니다.
+        // 조합 글자 안쪽을 눌러 커서를 옮긴 경우도 확정합니다. 끝이
+        // 아닌 곳에 커서가 있는데 조합이 남아 있으면, 백스페이스가
+        // 커서가 아니라 조합 마지막 자모를 지웁니다.
         if (composing.isNotEmpty() &&
-            ((candidatesStart >= 0 &&
-                (newSelStart < candidatesStart || newSelStart > candidatesEnd)) ||
+            ((candidatesStart >= 0 && newSelStart != candidatesEnd) ||
                 (candidatesStart < 0 && newSelStart != oldSelStart &&
                     newSelStart != composingEnd))
         ) {
-            currentInputConnection?.finishComposingText()
+            // 단모음·단자음·쌍자음 자동 교정은 커서를 옮겨 확정할 때도
+            // 똑같이 적용하고, 추천 줄도 함께 비웁니다.
+            val ic = currentInputConnection
+            if (ic != null && shouldAutoCorrect(composing, pressHistory)) {
+                val corrected =
+                    TypoCorrector.correctWithPresses(composing, pressHistory)
+                if (corrected != composing) {
+                    ic.setComposingText(corrected, 1)
+                }
+            }
+            ic?.finishComposingText()
             composing = ""
             composingStart = -1
             composingEnd = -1
             pressHistory.clear()
+            suggestionStrip?.removeAllViews()
             return
         }
         if (candidatesStart >= 0 && candidatesEnd > candidatesStart) {
@@ -771,6 +784,7 @@ class SimpleImeService : InputMethodService() {
         composingStart = -1
         composingEnd = -1
         pressHistory.clear()
+        suggestionStrip?.removeAllViews()
     }
 
     // 비밀번호 입력창에서는 AI 교정으로 내용을 밖으로 보내지 않습니다.
