@@ -109,6 +109,14 @@ class SimpleImeService : InputMethodService() {
             punctuationMode -> punctuationView()
             else -> keyboardView()
         }
+        // 마침표 팝업은 키보드 위에 블러로 뜨는 느낌을 줍니다.
+        if (punctuationMode && Build.VERSION.SDK_INT >= 31) {
+            content.setRenderEffect(
+                android.graphics.RenderEffect.createBlurEffect(
+                    18f, 18f, android.graphics.Shader.TileMode.CLAMP
+                )
+            )
+        }
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
         }
@@ -960,7 +968,7 @@ class SimpleImeService : InputMethodService() {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(0xFF2B3245.toInt(), 0xFF171B26.toInt())
+                intArrayOf(0xCC2B3245.toInt(), 0xCC171B26.toInt())
             ).apply { cornerRadius = dp(18).toFloat() }
             setPadding(dp(10), dp(10), dp(10), dp(10))
         }
