@@ -54,6 +54,7 @@ class SimpleImeService : InputMethodService() {
     private var voiceContinuous = false
     private var keyPreview: TextView? = null
     private var inlineStrip: LinearLayout? = null
+    private var suggestionStrip: LinearLayout? = null
     private val previewHandler = Handler(Looper.getMainLooper())
 
     private val numberRow = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
@@ -119,7 +120,18 @@ class SimpleImeService : InputMethodService() {
         }
         inlineStrip = strip
         column.addView(strip)
+        val suggestions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(6), dp(2), dp(6), dp(2))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(40)
+            )
+        }
+        suggestionStrip = suggestions
+        column.addView(suggestions)
         column.addView(content)
+        refreshSuggestions()
         val frame = FrameLayout(this)
         frame.addView(column)
         // 시스템 내비게이션 바와 겹치지 않도록 루트 뷰에 여백 적용
@@ -510,6 +522,8 @@ class SimpleImeService : InputMethodService() {
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         composing = ""
+        composingStart = -1
+        composingEnd = -1
         clipboardMode = false
         punctuationMode = false
         setInputView(onCreateInputView())
@@ -527,8 +541,14 @@ class SimpleImeService : InputMethodService() {
             oldSelStart, oldSelEnd, newSelStart, newSelEnd,
             candidatesStart, candidatesEnd
         )
-        composingStart = candidatesStart
-        composingEnd = candidatesEnd
+        // 커서를 다른 곳으로 옮기면 candidates가 -1로 와서 마지막으로
+        // 알던 조합 영역을 잃습니다. 그 상태로 백스페이스를 누르면
+        // setComposingText가 커서 위치에 글자를 다시 넣어 버리므로,
+        // 유효한 영역이 올 때만 갱신하고 -1이면 이전 영역을 유지합니다.
+        if (candidatesStart >= 0 && candidatesEnd > candidatesStart) {
+            composingStart = candidatesStart
+            composingEnd = candidatesEnd
+        }
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
@@ -622,6 +642,7 @@ class SimpleImeService : InputMethodService() {
                     }
                 }
                 ic.setComposingText(composing, 1)
+                refreshSuggestions()
                 if (shiftOn) {
                     shiftOn = false
                     setInputView(onCreateInputView())
@@ -636,6 +657,8 @@ class SimpleImeService : InputMethodService() {
         val selected = ic.getSelectedText(0)
         if (!selected.isNullOrEmpty()) {
             composing = ""
+            composingStart = -1
+            composingEnd = -1
             pressHistory.clear()
             ic.commitText("", 1)
             return
@@ -654,6 +677,16 @@ class SimpleImeService : InputMethodService() {
             ic.setComposingRegion(composingStart, composingEnd)
         }
         ic.setComposingText(composing, 1)
+        // 영역 끝을 줄어든 길이에 맞게 바로 갱신합니다. 백스페이스 길게
+        // 누르기(60ms 반복)처럼 onUpdateSelection이 오기 전에 다음 삭제가
+        // 오면, 옛 영역 끝이 뒤 글자까지 포함해 그 글자까지 지워 버립니다.
+        if (composingStart >= 0) {
+            composingEnd = composingStart + composing.length
+            if (composing.isEmpty()) {
+                composingStart = -1
+                composingEnd = -1
+            }
+        }
     }
 
     private fun dropLastJamo(text: String): String {
@@ -672,14 +705,56 @@ class SimpleImeService : InputMethodService() {
         }
     }
 
+    // 단모음·단자음 오타와 쌍자음만 묻지 않고 고치고,
+    // 맞춤법 오타는 추천 줄에서 골라야 바꿉니다.
+    private fun shouldAutoCorrect(word: String, presses: List<String>): Boolean {
+        if (word.any { it.code in 0x3131..0x3163 }) return true
+        for (i in 0 until presses.size - 1) {
+            if (presses[i] == presses[i + 1]) return true
+        }
+        return false
+    }
+
+    private fun refreshSuggestions() {
+        val strip = suggestionStrip ?: return
+        strip.removeAllViews()
+        if (composing.isEmpty()) return
+        val corrected = TypoCorrector.correctWithPresses(composing, pressHistory)
+        val candidates = listOf(composing, corrected).distinct()
+        candidates.forEach { candidate ->
+            strip.addView(Button(this).apply {
+                text = candidate
+                isAllCaps = false
+                textSize = 15f
+                setPadding(dp(10), 0, dp(10), 0)
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+                styleKey(this, candidate)
+                setOnClickListener {
+                    vibrate()
+                    composing = candidate
+                    currentInputConnection?.setComposingText(composing, 1)
+                    refreshSuggestions()
+                }
+            })
+        }
+    }
+
     private fun finishComposing() {
         val ic = currentInputConnection ?: return
         if (composing.isNotEmpty()) {
             ic.commitText(
-                TypoCorrector.correctWithPresses(composing, pressHistory), 1
+                if (shouldAutoCorrect(composing, pressHistory)) {
+                    TypoCorrector.correctWithPresses(composing, pressHistory)
+                } else composing,
+                1
             )
             composing = ""
         }
+        composingStart = -1
+        composingEnd = -1
         pressHistory.clear()
     }
 
@@ -703,6 +778,8 @@ class SimpleImeService : InputMethodService() {
         val ic = currentInputConnection ?: return
         val word = composing
         composing = ""
+        composingStart = -1
+        composingEnd = -1
         val presses = pressHistory.toList()
         pressHistory.clear()
         if (word.isEmpty()) {
@@ -727,7 +804,10 @@ class SimpleImeService : InputMethodService() {
                 }
             }
         } else {
-            ic.commitText(TypoCorrector.correctWithPresses(word, presses) + " ", 1)
+            val committed = if (shouldAutoCorrect(word, presses)) {
+                TypoCorrector.correctWithPresses(word, presses)
+            } else word
+            ic.commitText(committed + " ", 1)
         }
     }
 
@@ -772,15 +852,16 @@ class SimpleImeService : InputMethodService() {
             )
             setPadding(4, 4, 4, 4)
         }
-        val marks = listOf(".", ",", "!", "?")
-        val row = LinearLayout(this).apply {
+        val marks = listOf("#", "*", "♡", "^", "~", "@", "'", "!", "?", ",", ".", ";", ":")
+        marks.chunked(7).forEach { chunk ->
+          val chunkRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(44)
             )
-        }
-        marks.forEach { mark ->
-            row.addView(Button(this).apply {
+          }
+          chunk.forEach { mark ->
+            chunkRow.addView(Button(this).apply {
                 text = mark
                 isAllCaps = false
                 textSize = 16f
@@ -797,8 +878,9 @@ class SimpleImeService : InputMethodService() {
                     setInputView(onCreateInputView())
                 }
             })
+          }
+          root.addView(chunkRow)
         }
-        root.addView(row)
         root.addView(Button(this).apply {
             text = "← 키보드"
             isAllCaps = false
