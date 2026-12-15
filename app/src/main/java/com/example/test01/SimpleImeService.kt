@@ -104,16 +104,13 @@ class SimpleImeService : InputMethodService() {
 
     override fun onCreateInputView(): View {
         rememberClipboard()
-        val content = when {
-            clipboardMode -> clipboardView()
-            punctuationMode -> punctuationView()
-            else -> keyboardView()
-        }
-        // 마침표 팝업은 키보드 위에 블러로 뜨는 느낌을 줍니다.
+        val content = if (clipboardMode) clipboardView() else keyboardView()
+        // 마침표 팝업: 원래 키보드는 약간 블러 처리하고
+        // 사진처럼 가운데 카드로 띄웁니다.
         if (punctuationMode && Build.VERSION.SDK_INT >= 31) {
             content.setRenderEffect(
                 android.graphics.RenderEffect.createBlurEffect(
-                    18f, 18f, android.graphics.Shader.TileMode.CLAMP
+                    14f, 14f, android.graphics.Shader.TileMode.CLAMP
                 )
             )
         }
@@ -168,6 +165,17 @@ class SimpleImeService : InputMethodService() {
         }
         keyPreview = preview
         frame.addView(preview)
+        if (punctuationMode) {
+            val popup = punctuationView()
+            popup.elevation = dp(16).toFloat()
+            popup.layoutParams = FrameLayout.LayoutParams(
+                (resources.displayMetrics.widthPixels * 0.72).toInt(),
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                gravity = Gravity.CENTER
+            }
+            frame.addView(popup)
+        }
         return frame
     }
 

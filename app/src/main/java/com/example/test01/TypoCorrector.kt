@@ -16,7 +16,7 @@ private val enDict: Set<String> = setOf(
 )
 
 private val koReplacements: List<Pair<String, String>> = listOf(
-"마치머ㅛ" to "마침표", "마치머표" to "마침표", "마침머" to "마침표", "됬" to "됐", "됍" to "됨", "됬다" to "됐다", "됬어" to "됐어",
+"벼루ㅗ" to "별로", "엊ㄱ나" to "없나", "마치머ㅛ" to "마침표", "마치머표" to "마침표", "마침머" to "마침표", "됬" to "됐", "됍" to "됨", "됬다" to "됐다", "됬어" to "됐어",
 "몇일" to "며칠", "오랫만" to "오랜만", "금새" to "금세",
 "어떻해" to "어떻게", "역활" to "역할", "할께" to "할게",
 "갈께" to "갈게", "올께" to "올게", "줄께" to "줄게", "볼께" to "볼게",
