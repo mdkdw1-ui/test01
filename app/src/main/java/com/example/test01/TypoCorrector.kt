@@ -282,6 +282,17 @@ fun correctWithPresses(
     if (!autoOnly) {
         val basic = correct(word)
         if (basic != word) return basic
+    } else if (isWeird(word)) {
+        // 조합 안 된 자모가 섞인 단어는 이미 깨진 입력이라,
+        // 사전 교정도 묻지 않고 적용합니다.
+        // 예: 벼루ㅗ -> 별로, 엊ㄱ나 -> 없나, 마치머ㅛ -> 마침표
+        // 자모가 없는 맞춤법 오타(때무네 등)는 여기에 걸리지 않아
+        // 추천 줄에서 골라야만 바뀝니다.
+        var fixed = word
+        for ((wrong, right) in koReplacements) {
+            if (fixed.contains(wrong)) fixed = fixed.replace(wrong, right)
+        }
+        if (fixed != word && !isWeird(fixed)) return fixed
     }
     if (presses.size < 2 || word in koDict) return word
     val wordWeird = isWeird(word)

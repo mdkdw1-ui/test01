@@ -166,6 +166,20 @@ class SimpleImeService : InputMethodService() {
         keyPreview = preview
         frame.addView(preview)
         if (punctuationMode) {
+            // 팝업 바깥을 누르면 닫히고, 블러된 키보드가
+            // 팝업 아래에서 눌리지 않도록 전체를 덮습니다.
+            val scrim = View(this).apply {
+                setBackgroundColor(0x33000000)
+                layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+                setOnClickListener {
+                    punctuationMode = false
+                    setInputView(onCreateInputView())
+                }
+            }
+            frame.addView(scrim)
             val popup = punctuationView()
             popup.elevation = dp(16).toFloat()
             popup.layoutParams = FrameLayout.LayoutParams(
@@ -1005,6 +1019,15 @@ class SimpleImeService : InputMethodService() {
                     punctuationMode = false
                     setInputView(onCreateInputView())
                 }
+            })
+          }
+          // 둘째 줄은 6개라 첫 줄 7개와 칸 너비가 달라지지 않게
+          // 빈 칸을 채워 모든 기호 칸을 같은 크기로 맞춥니다.
+          repeat(7 - chunk.size) {
+            chunkRow.addView(View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.MATCH_PARENT, 1f
+                )
             })
           }
           root.addView(chunkRow)
