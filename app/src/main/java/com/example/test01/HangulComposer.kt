@@ -125,6 +125,11 @@ prefix + compose(cho, jung) + compose(jong, c.toString())
 } else if (isConsonant(c)) {
 return if (jong.isEmpty()) {
 prefix + compose(cho, jung, c.toString())
+} else if (jong == c.toString() &&
+DOUBLE_CONSONANTS.containsKey(jong)) {
+// 받침과 같은 자음을 또 누르면 쌍자음 초성으로 넘깁니다.
+// 예: 오타 + ㄷ + ㄷ -> 오타ㄸ (오탇ㄷ 아님)
+prefix + compose(cho, jung) + DOUBLE_CONSONANTS[jong]
 } else {
 val combined = combineJongseong(jong, c.toString())
 if (combined != null) prefix + compose(cho, jung, combined)

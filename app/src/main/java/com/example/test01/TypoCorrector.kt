@@ -277,6 +277,27 @@ fun correctWithPresses(word: String, presses: List<String>): String {
     val wordWeird = isWeird(word)
     var best: String? = null
     var bestScore = -1
+    // 같은 자음을 두 번 누른 기록은 쌍자음으로 합쳐 후보로 봅니다.
+    // 예: 오탇대 (ㄷㄷ 기록) -> 오타때
+    val doubleMap = mapOf(
+        "ㄱ" to "ㄲ", "ㄷ" to "ㄸ", "ㅂ" to "ㅃ", "ㅅ" to "ㅆ", "ㅈ" to "ㅉ"
+    )
+    for (i in 0 until presses.size - 1) {
+        if (presses[i] == presses[i + 1] && doubleMap.containsKey(presses[i])) {
+            val collapsed = presses.toMutableList()
+            collapsed[i] = doubleMap.getValue(presses[i])
+            collapsed.removeAt(i + 1)
+            val candidate = composePresses(collapsed)
+            if (candidate != word && !isWeird(candidate)) {
+                var score = 6
+                if (candidate in koDict) score += 10
+                if (score > bestScore) {
+                    bestScore = score
+                    best = candidate
+                }
+            }
+        }
+    }
     for (i in presses.indices) {
         val pos = keyPositions[presses[i]] ?: continue
         for ((key, other) in keyPositions) {
