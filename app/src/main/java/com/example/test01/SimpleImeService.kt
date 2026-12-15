@@ -821,7 +821,8 @@ class SimpleImeService : InputMethodService() {
         val endpoint = prefs.getString("endpoint", "") ?: ""
         val apiKey = prefs.getString("api_key", "") ?: ""
         val model = prefs.getString("model", "") ?: ""
-        if (aiEnabled() && !isSensitiveField() && endpoint.isNotBlank() && apiKey.isNotBlank()) {
+        // 숫자가 섞인 전체 텍스트도 AI로 보내지 않습니다.
+        if (aiEnabled() && !isSensitiveField() && before.none { it.isDigit() } && endpoint.isNotBlank() && apiKey.isNotBlank()) {
             thread {
                 val corrected = AiCorrector.correct(before, endpoint, apiKey, model)
                 if (!corrected.isNullOrBlank() && corrected != before) {
