@@ -290,7 +290,7 @@ fun correctWithPresses(word: String, presses: List<String>): String {
             val candidate = composePresses(collapsed)
             if (candidate != word && !isWeird(candidate)) {
                 var score = 6
-                if (candidate in koDict) score += 10
+                if (candidate in koDict) score += 30
                 if (score > bestScore) {
                     bestScore = score
                     best = candidate
@@ -310,7 +310,7 @@ fun correctWithPresses(word: String, presses: List<String>): String {
             val candidate = composePresses(candidatePresses)
             if (candidate == word || candidate.length != word.length) continue
             var score = 0
-            if (candidate in koDict) score += 10
+            if (candidate in koDict) score += 30
             if (wordWeird && !isWeird(candidate)) score += 5
             if (score > bestScore) {
                 bestScore = score

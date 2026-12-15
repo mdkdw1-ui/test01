@@ -45,6 +45,8 @@ class SimpleImeService : InputMethodService() {
     private var punctuationMode = false
     private var symbolPage2 = false
     private var composing = ""
+    private var composingStart = -1
+    private var composingEnd = -1
     private val pressHistory = mutableListOf<String>()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var backspaceRepeating = false
@@ -525,13 +527,8 @@ class SimpleImeService : InputMethodService() {
             oldSelStart, oldSelEnd, newSelStart, newSelEnd,
             candidatesStart, candidatesEnd
         )
-        // 커서를 다른 곳으로 옮기면 조합을 확정해, 백스페이스가 옮긴 곳에서 동작하게 합니다.
-        if (composing.isNotEmpty() && candidatesStart >= 0 &&
-            (newSelStart < candidatesStart || newSelStart > candidatesEnd)
-        ) {
-            currentInputConnection?.finishComposingText()
-            composing = ""
-        }
+        composingStart = candidatesStart
+        composingEnd = candidatesEnd
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
@@ -650,6 +647,11 @@ class SimpleImeService : InputMethodService() {
         composing = dropLastJamo(composing)
         if (pressHistory.isNotEmpty()) {
             pressHistory.removeAt(pressHistory.lastIndex)
+        }
+        // 밑줄 조합 영역을 다시 지정한 뒤 지웁니다. 커서가 다른 곳에
+        // 있어도 원래 커서 위치가 아니라 조합 중인 글자가 지워집니다.
+        if (composingStart >= 0 && composingEnd > composingStart) {
+            ic.setComposingRegion(composingStart, composingEnd)
         }
         ic.setComposingText(composing, 1)
     }
