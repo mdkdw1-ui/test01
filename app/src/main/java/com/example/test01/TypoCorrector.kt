@@ -258,6 +258,14 @@ private fun isWeird(text: String): Boolean {
     return false
 }
 
+fun normalizeJamo(word: String): String {
+    // ㅍㅡ로그람 -> 프로그램, ㄷㅓ -> 더, ㅈㅔ게 -> 제게 처럼
+    // 조합이 끊겨 낱자로 남은 자모를 다시 음절로 합칩니다.
+    var result = ""
+    for (c in word) result = HangulComposer.append(result, c.toString())
+    return result
+}
+
 fun completions(prefix: String): List<String> {
     if (prefix.length < 2) return emptyList()
     return koDict.filter { it.startsWith(prefix) && it != prefix }
@@ -294,6 +302,8 @@ fun correctWithPresses(
         val basic = correct(word)
         if (basic != word) return basic
     } else if (isWeird(word)) {
+        val normalized = normalizeJamo(word)
+        if (normalized != word && !isWeird(normalized)) return normalized
         // 조합 안 된 자모가 섞인 단어는 이미 깨진 입력이라,
         // 사전 교정도 묻지 않고 적용합니다.
         // 예: 벼루ㅗ -> 별로, 엊ㄱ나 -> 없나, 마치머ㅛ -> 마침표
