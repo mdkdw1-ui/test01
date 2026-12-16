@@ -44,6 +44,7 @@ class SimpleImeService : InputMethodService() {
     private var clipboardMode = false
     private var punctuationMode = false
     private var pendingAccidentalPunct = false
+    private var lastComposingAt = 0L
     private var symbolPage2 = false
     private var composing = ""
     private var composingStart = -1
@@ -586,6 +587,18 @@ class SimpleImeService : InputMethodService() {
             oldSelStart, oldSelEnd, newSelStart, newSelEnd,
             candidatesStart, candidatesEnd
         )
+        // 방금 조합 글자를 넣은 직후의 선택 변경은 에디터가 보낸
+        // 되울림이라, 커서 이동으로 보고 조합을 확정하면 ㅈㅓㅇ리처럼
+        // 자모가 낱자로 끊깁니다. 짧은 시간 안에서는 무시합니다.
+        if (composing.isNotEmpty() &&
+            System.currentTimeMillis() - lastComposingAt < 350
+        ) {
+            if (candidatesStart >= 0 && candidatesEnd > candidatesStart) {
+                composingStart = candidatesStart
+                composingEnd = candidatesEnd
+            }
+            return
+        }
         // 커서를 다른 곳으로 옮기면 candidates가 -1로 와서 마지막으로
         // 알던 조합 영역을 잃습니다. 그 상태로 백스페이스를 누르면
         // setComposingText가 커서 위치에 글자를 다시 넣어 버리므로,
@@ -767,6 +780,7 @@ class SimpleImeService : InputMethodService() {
                         if (corrected != composing) composing = corrected
                     }
                 }
+                lastComposingAt = System.currentTimeMillis()
                 ic.setComposingText(composing, 1)
                 refreshSuggestions()
                 if (shiftOn) {
