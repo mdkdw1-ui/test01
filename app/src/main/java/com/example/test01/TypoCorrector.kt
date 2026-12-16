@@ -175,12 +175,15 @@ private val koReplacements: List<Pair<String, String>> = listOf(
 "아무튼" to "아무튼", "아무튼" to "아무튼"
 )
 
-fun correct(text: String): String {
+fun correct(text: String, fuzzyEnglish: Boolean = true): String {
 if (text.isBlank()) return text
 
 for ((wrong, right) in koReplacements) {
 if (text == wrong) return right
 }
+// 전체 교정처럼 많은 단어를 한꺼번에 바꿀 때는 작은 영어 사전에서
+// 가깝다는 이유만으로 단어를 바꾸지 않습니다(예: word -> work).
+if (!fuzzyEnglish) return text
 
 if (text.length < 3) return text
 if (!text.all { it.isLetter() }) return text
@@ -264,6 +267,101 @@ fun normalizeJamo(word: String): String {
     var result = ""
     for (c in word) result = HangulComposer.append(result, c.toString())
     return result
+}
+
+/**
+ * 잘못 눌린 구두점 바로 다음에 글자를 이어 치는 상황인지 판단합니다.
+ * 예: "에?" + 'ㅅ' -> 구두점이 스페이스 대신 눌린 것으로 봅니다.
+ */
+fun isAccidentalPunctContext(beforeCursor: String?): Boolean {
+    if (beforeCursor == null || beforeCursor.length != 2) return false
+    val punct = beforeCursor[1]
+    val prev = beforeCursor[0]
+    return punct in ",.!?;:" && prev.code in 0xAC00..0xD7A3
+}
+
+/** 한글 음절을 자모 단위로 풀어 놓은 문자열 (공백 제외) */
+fun jamoSequence(text: String): String {
+    val sb = StringBuilder()
+    for (ch in text) {
+        if (ch == ' ') continue
+        val dec = HangulComposer.decompose(ch)
+        if (dec != null) {
+            sb.append(dec.first).append(dec.second).append(dec.third)
+        } else {
+            sb.append(ch)
+        }
+    }
+    return sb.toString().lowercase()
+}
+
+fun jamoDistance(a: String, b: String): Int =
+    levenshtein(jamoSequence(a), jamoSequence(b))
+
+/**
+ * AI 교정 결과를 자동으로 적용해도 되는지 보수적으로 검사합니다.
+ * 모델이 실제 오타 교정이 아니라 문장을 매끄럽게 다듬는 방향으로
+ * 단어를 바꿔 버리는 일(예: 개발중인데 -> 개발자인데)을 막습니다.
+ */
+fun isSafeAiCorrection(original: String, corrected: String): Boolean {
+    if (original.isEmpty() || corrected.isEmpty()) return false
+    if (corrected == original) return true
+    if (corrected.any { it == '\n' || it == '\r' }) return false
+    if (corrected != corrected.trim()) return false
+    if (kotlin.math.abs(corrected.length - original.length) > 2) return false
+    val punct = ".,!?;:~@#%^&*()_+={}[]|\\/<>\"`'"
+    for (c in corrected) {
+        if (c in punct && !original.contains(c)) return false
+    }
+    if (corrected.count { it == ' ' } > original.count { it == ' ' } + 1) return false
+    // 한 글자 낱말은 AI가 건드리지 않습니다. (나, 중, 더 같은 정상 단어)
+    if (original.length <= 1) return false
+    // 자모 편집 거리가 1인 경우만 인정합니다. 받침 하나, 모음 하나 수준의
+    // 실수만 자동 교정하고, 다른 낱말로의 치환은 거부합니다.
+    return jamoDistance(original, corrected) == 1
+}
+
+/**
+ * 전체 텍스트 AI 교정 결과가 원문을 크게 벗어나지 않았는지 검사합니다.
+ * 모델이 맞춤법 교정 대신 내용을 다시 써 버리는 것을 막습니다.
+ */
+fun isSafeWholeTextCorrection(original: String, corrected: String): Boolean {
+    if (corrected.isBlank()) return false
+    if (corrected.any { it == '\n' } && !original.contains('\n')) return false
+    val lenLimit = maxOf(6, original.length / 4)
+    if (kotlin.math.abs(corrected.length - original.length) > lenLimit) return false
+    val distLimit = maxOf(6, original.length / 10)
+    // 2000자까지 비교하므로 자모로 풀지 않고 글자 단위로, 한도에서
+    // 일찍 끊는 계산을 씁니다. (메모리·시간 모두 작게 유지)
+    return levenshteinAtMost(original, corrected, distLimit) <= distLimit
+}
+
+/** 거리가 maxDist를 넘으면 곧바로 maxDist + 1을 돌려주는 편집 거리 */
+private fun levenshteinAtMost(a: String, b: String, maxDist: Int): Int {
+    if (a == b) return 0
+    if (kotlin.math.abs(a.length - b.length) > maxDist) return maxDist + 1
+    val n = a.length
+    val m = b.length
+    var prev = IntArray(m + 1) { it }
+    var cur = IntArray(m + 1)
+    for (i in 1..n) {
+        cur[0] = i
+        var rowMin = cur[0]
+        val from = maxOf(1, i - maxDist)
+        val to = minOf(m, i + maxDist)
+        if (from > 1) cur[from - 1] = maxDist + 1
+        for (j in from..to) {
+            val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+            val v = minOf(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost)
+            cur[j] = if (v > maxDist + 1) maxDist + 1 else v
+            if (cur[j] < rowMin) rowMin = cur[j]
+        }
+        if (rowMin > maxDist) return maxDist + 1
+        val tmp = prev
+        prev = cur
+        cur = tmp
+    }
+    return prev[m]
 }
 
 fun completions(prefix: String): List<String> {

@@ -24,6 +24,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
 import android.util.Size
 import android.view.inputmethod.InlineSuggestionsRequest
 import android.view.inputmethod.InlineSuggestionsResponse
@@ -44,11 +45,17 @@ class SimpleImeService : InputMethodService() {
     private var clipboardMode = false
     private var punctuationMode = false
     private var pendingAccidentalPunct = false
-    private var lastComposingAt = 0L
+    private var pendingAccidentalPunctAt = 0L
     private var symbolPage2 = false
     private var composing = ""
     private var composingStart = -1
     private var composingEnd = -1
+    // 직전에 setComposingText로 넣은 글자의 길이 (편집기가 candidates를
+    // 알려주지 않을 때 되울림의 커서 이동량을 계산하는 데 씁니다)
+    private var prevComposingLength = 0
+    // 글자나 커서가 바뀔 때마다 올라가는 번호. 뒤늦게 도착한 AI 교정 응답이
+    // 이미 지나간 입력을 건드리지 않게 합니다.
+    private var editToken = 0L
     private val pressHistory = mutableListOf<String>()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var backspaceRepeating = false
@@ -341,9 +348,11 @@ class SimpleImeService : InputMethodService() {
                 weights = listOf(1.5f, 1f, 1f, 4f, 1f, 1.5f)
             )
         } else {
+            // 스페이스 옆의 구두점 키를 잘못 누르는 일을 줄이기 위해
+            // 스페이스를 조금 더 넓힙니다. (3 -> 4)
             keyRow(
                 listOf("?!", "한/영", "📋", " ", lastPunct(), "🎤", "⏎"),
-                weights = listOf(1f, 1f, 1f, 3f, 1f, 1f, 1f)
+                weights = listOf(1f, 1f, 1f, 4f, 1f, 1f, 1f)
             )
         }
 
@@ -460,23 +469,39 @@ class SimpleImeService : InputMethodService() {
     @SuppressLint("ClickableViewAccessibility")
     private fun attachKeyTouch(btn: Button, key: String) {
         var longPressed = false
+        var slidAway = false
         var longPressRunnable: Runnable? = null
         btn.setOnTouchListener { _, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
                     showKeyPreview(key, btn)
                     longPressed = false
+                    slidAway = false
                     val runnable = Runnable {
                         longPressed = true
                         btn.performLongClick()
                     }
                     longPressRunnable = runnable
-                    mainHandler.postDelayed(runnable, 450)
+                    // 길게 누르기 판정을 450ms에서 600ms로 늘립니다.
+                    // 천천히 생각하며 누른 보통 키 입력이 기호로 바뀌어
+                    // 엉뚱한 문장부호가 박히던 문제를 줄입니다.
+                    mainHandler.postDelayed(runnable, 600)
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    // 손가락이 키를 한참 벗어나면 취소합니다. 살짝 흔들린
+                    // 것은 그대로 두어 글자가 빠지지 않게 합니다.
+                    if (event.x < -btn.width * 0.5f || event.x > btn.width * 1.5f ||
+                        event.y < -btn.height * 0.5f || event.y > btn.height * 1.5f
+                    ) {
+                        slidAway = true
+                        longPressRunnable?.let { mainHandler.removeCallbacks(it) }
+                    }
                     true
                 }
                 MotionEvent.ACTION_UP -> {
                     longPressRunnable?.let { mainHandler.removeCallbacks(it) }
-                    if (!longPressed) onKey(key)
+                    if (!longPressed && !slidAway) onKey(key)
                     true
                 }
                 MotionEvent.ACTION_CANCEL -> {
@@ -527,22 +552,24 @@ class SimpleImeService : InputMethodService() {
                 intArrayOf(0xFF3A4157.toInt(), 0xFF2A2F42.toInt())
             else -> intArrayOf(0xFFF4F6FB.toInt(), 0xFFD8DEEB.toInt())
         }
-        btn.background = GradientDrawable(
+        // 키 사이 여백은 레이아웃 마진이 아니라 배경의 안쪽 여백(Inset)으로
+        // 그립니다. 마진으로 두면 키와 키 사이 2dp가 아무 키에도 속하지 않는
+        // 빈 틈이 되어, 빠르게 칠 때 그 틈에 닿은 글자가 통째로 사라집니다.
+        val keyBg = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM, colors
         ).apply {
             cornerRadius = dp(8).toFloat()
             setStroke(dp(1), 0x33000000)
         }
+        btn.background = android.graphics.drawable.InsetDrawable(keyBg, dp(1))
         btn.setTextColor(
             if (key in vowelKeys || key in specialKeys ||
                 (key.length == 1 && key[0].isDigit())
             ) Color.WHITE else 0xFF1B2130.toInt()
         )
         btn.elevation = dp(3).toFloat()
-        val margin = dp(1)
-        (btn.layoutParams as LinearLayout.LayoutParams).setMargins(
-            margin, margin, margin, margin
-        )
+        // 터치 영역은 칸 전체를 덮습니다(틈 없음).
+        (btn.layoutParams as LinearLayout.LayoutParams).setMargins(0, 0, 0, 0)
     }
 
     private fun vibrate() {
@@ -565,14 +592,29 @@ class SimpleImeService : InputMethodService() {
     private fun aiEnabled(): Boolean =
         getSharedPreferences("ai_prefs", MODE_PRIVATE).getBoolean("ai_enabled", false)
 
+    override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
+        super.onStartInput(attribute, restarting)
+        // 새 입력 연결이 시작되면 예전 조합 상태는 의미가 없습니다.
+        resetComposingState()
+        pendingAccidentalPunct = false
+    }
+
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        composing = ""
-        composingStart = -1
-        composingEnd = -1
+        resetComposingState()
         clipboardMode = false
         punctuationMode = false
         setInputView(onCreateInputView())
+    }
+
+    /** 조합 중이던 글자와 관련 상태를 모두 비웁니다. (편집기 텍스트는 건드리지 않음) */
+    private fun resetComposingState() {
+        composing = ""
+        composingStart = -1
+        composingEnd = -1
+        prevComposingLength = 0
+        pressHistory.clear()
+        suggestionStrip?.removeAllViews()
     }
 
     override fun onUpdateSelection(
@@ -587,80 +629,79 @@ class SimpleImeService : InputMethodService() {
             oldSelStart, oldSelEnd, newSelStart, newSelEnd,
             candidatesStart, candidatesEnd
         )
-        // 방금 조합 글자를 넣은 직후의 선택 변경은 에디터가 보낸
-        // 되울림이라, 커서 이동으로 보고 조합을 확정하면 ㅈㅓㅇ리처럼
-        // 자모가 낱자로 끊깁니다. 짧은 시간 안에서는 무시합니다.
-        if (composing.isNotEmpty() &&
-            System.currentTimeMillis() - lastComposingAt < 350
-        ) {
-            if (candidatesStart >= 0 && candidatesEnd > candidatesStart) {
-                composingStart = candidatesStart
-                composingEnd = candidatesEnd
+        if (composing.isEmpty()) return
+        val ic = currentInputConnection
+        val len = composing.length
+        val before = ic?.getTextBeforeCursor(len, 0)?.toString()
+        val action = SelectionSync.decide(
+            composingLength = len,
+            composingStart = composingStart,
+            composingEnd = composingEnd,
+            oldSelStart = oldSelStart,
+            newSelStart = newSelStart,
+            newSelEnd = newSelEnd,
+            candidatesStart = candidatesStart,
+            candidatesEnd = candidatesEnd,
+            prevComposingLength = prevComposingLength,
+            textBeforeCursor = before,
+            composingText = composing
+        )
+        when (action) {
+            SelectionAction.NONE, SelectionAction.ECHO_KEEP -> return
+            SelectionAction.ECHO_LEARN -> {
+                if (candidatesStart >= 0 && candidatesEnd - candidatesStart == len) {
+                    composingStart = candidatesStart
+                    composingEnd = candidatesEnd
+                } else {
+                    composingStart = newSelStart - len
+                    composingEnd = newSelStart
+                }
+                return
             }
-            return
-        }
-        // 커서를 다른 곳으로 옮기면 candidates가 -1로 와서 마지막으로
-        // 알던 조합 영역을 잃습니다. 그 상태로 백스페이스를 누르면
-        // setComposingText가 커서 위치에 글자를 다시 넣어 버리므로,
-        // 유효한 영역이 올 때만 갱신하고 -1이면 이전 영역을 유지합니다.
-        // 커서를 클릭해 옮기면 조합을 확정합니다. 그래야 백스페이스가
-        // 원래 위치가 아니라 옮긴 커서에서 지웁니다.
-        // 조합 글자 안쪽을 눌러 커서를 옮긴 경우도 확정합니다. 끝이
-        // 아닌 곳에 커서가 있는데 조합이 남아 있으면, 백스페이스가
-        // 커서가 아니라 조합 마지막 자모를 지웁니다.
-        if (composing.isNotEmpty() &&
-            ((candidatesStart >= 0 && newSelStart != candidatesEnd) ||
-                (candidatesStart < 0 && newSelStart != oldSelStart &&
-                    newSelStart != composingEnd))
-        ) {
-            // 단모음·단자음·쌍자음 자동 교정은 커서를 옮겨 확정할 때도
-            // 똑같이 적용하고, 추천 줄도 함께 비웁니다. 맞춤법은
-            // 자동 교체하지 않습니다(autoOnly).
-            val ic = currentInputConnection
-            val regionStart = if (candidatesStart >= 0) candidatesStart
-                else composingStart
-            val regionEnd = if (candidatesStart >= 0) candidatesEnd
-                else composingEnd
-            var lengthDelta = 0
-            if (ic != null && regionStart >= 0 &&
-                shouldAutoCorrect(composing, pressHistory)
-            ) {
-                val corrected = TypoCorrector.correctWithPresses(
-                    composing, pressHistory, autoOnly = true, final = true
-                )
-                if (corrected != composing) {
-                    // 바깥을 탭하면 에디터가 조합 영역을 이미 해제한
-                    // 상태라, 영역을 복원하지 않고 setComposingText를
-                    // 부르면 교정본이 탭한 위치에 복제됩니다.
-                    if (candidatesStart < 0 && regionEnd > regionStart) {
-                        ic.setComposingRegion(regionStart, regionEnd)
+            SelectionAction.CLEAR_ONLY -> {
+                // 편집기가 이미 조합을 끝내고 커서도 옮겼습니다. 글자는 이미
+                // 본문에 들어가 있으므로 다시 커밋하면 글자가 복제됩니다.
+                resetComposingState()
+                pendingAccidentalPunct = false
+                return
+            }
+            SelectionAction.FINISH_COMMIT -> {
+                // 커서를 클릭해 옮기면 조합을 확정합니다. 그래야 백스페이스가
+                // 원래 위치가 아니라 옮긴 커서에서 지웁니다.
+                // 단모음·단자음·쌍자음 자동 교정은 커서를 옮겨 확정할 때도
+                // 똑같이 적용하고, 추천 줄도 함께 비웁니다. 맞춤법은
+                // 자동 교체하지 않습니다(autoOnly).
+                val regionStart = candidatesStart
+                val regionEnd = candidatesEnd
+                var lengthDelta = 0
+                if (ic != null && regionStart >= 0 &&
+                    regionEnd - regionStart == len &&
+                    shouldAutoCorrect(composing, pressHistory)
+                ) {
+                    val corrected = TypoCorrector.correctWithPresses(
+                        composing, pressHistory, autoOnly = true, final = true
+                    )
+                    if (corrected != composing) {
+                        ic.setComposingText(corrected, 1)
+                        lengthDelta = corrected.length - composing.length
                     }
-                    ic.setComposingText(corrected, 1)
-                    lengthDelta = corrected.length - composing.length
                 }
-            }
-            ic?.finishComposingText()
-            // 확정 과정에서 커서가 단어 끝으로 가 버리므로, 사용자가
-            // 탭한 위치로 되돌립니다. 교정으로 길이가 바뀌었으면
-            // 조합 영역 뒤 위치만 그만큼 밀어 줍니다.
-            if (ic != null && regionStart >= 0) {
-                fun adjusted(pos: Int): Int = when {
-                    pos <= regionStart -> pos
-                    pos >= regionEnd -> pos + lengthDelta
-                    else -> minOf(pos, regionStart + composing.length + lengthDelta)
+                ic?.finishComposingText()
+                // 확정 과정에서 커서가 단어 끝으로 가 버리므로, 사용자가
+                // 탭한 위치로 되돌립니다. 교정으로 길이가 바뀌었으면
+                // 조합 영역 뒤 위치만 그만큼 밀어 줍니다.
+                if (ic != null && regionStart >= 0) {
+                    fun adjusted(pos: Int): Int = when {
+                        pos <= regionStart -> pos
+                        pos >= regionEnd -> pos + lengthDelta
+                        else -> minOf(pos, regionStart + composing.length + lengthDelta)
+                    }
+                    ic.setSelection(adjusted(newSelStart), adjusted(newSelEnd))
                 }
-                ic.setSelection(adjusted(newSelStart), adjusted(newSelEnd))
+                resetComposingState()
+                pendingAccidentalPunct = false
+                return
             }
-            composing = ""
-            composingStart = -1
-            composingEnd = -1
-            pressHistory.clear()
-            suggestionStrip?.removeAllViews()
-            return
-        }
-        if (candidatesStart >= 0 && candidatesEnd > candidatesStart) {
-            composingStart = candidatesStart
-            composingEnd = candidatesEnd
         }
     }
 
@@ -673,7 +714,9 @@ class SimpleImeService : InputMethodService() {
     private fun onKey(key: String) {
         vibrate()
         val ic = currentInputConnection ?: return
-        if (key in listOf("⏎", "한/영", "?!", "가", "🎤", "📋")) {
+        editToken++
+        // 한/영 전환은 잘못 누른 구두점을 되돌릴 기회를 남겨 둡니다.
+        if (key in listOf("⏎", "?!", "가", "🎤", "📋")) {
             pendingAccidentalPunct = false
         }
         when (key) {
@@ -740,6 +783,7 @@ class SimpleImeService : InputMethodService() {
                     // 경우만 자동 수정 후보로 표시합니다.
                     pendingAccidentalPunct = !symbolMode && korean &&
                         key in listOf(",", ".", "!", "?", ";", ":")
+                    pendingAccidentalPunctAt = System.currentTimeMillis()
                     return
                 }
                 val input = when {
@@ -749,16 +793,18 @@ class SimpleImeService : InputMethodService() {
                 }
                 if (pendingAccidentalPunct) {
                     pendingAccidentalPunct = false
-                    val before = ic.getTextBeforeCursor(2, 0)?.toString() ?: ""
-                    if (korean && before.length == 2 &&
-                        before.last() in listOf(',', '.', '!', '?', ';', ':') &&
-                        before[0].code in 0xAC00..0xD7A3
-                    ) {
-                        // 문장 끝이 아닌데 찍힌 구두점은 스페이스로 바꿉니다.
-                        ic.deleteSurroundingText(1, 0)
-                        ic.commitText(" ", 1)
+                    // 한글 음절 뒤에 찍힌 구두점 바로 다음에 글자를 이어 치면
+                    // 스페이스를 누르려다 옆 구두점 키를 잘못 누른 것으로 보고
+                    // 스페이스로 바꿉니다. 한/영을 켜고 이어 친 경우에도 적용합니다.
+                    val before = ic.getTextBeforeCursor(2, 0)?.toString()
+                    // 구두점을 찍고 한참 뒤에 다음 글자를 쓴 경우는 일부러
+                    // 찍은 문장부호로 보고 건드리지 않습니다.
+                    val quick = System.currentTimeMillis() - pendingAccidentalPunctAt <= 1200
+                    if (quick && TypoCorrector.isAccidentalPunctContext(before)) {
+                        replaceBeforeCursor(ic, 1, " ")
                     }
                 }
+                val prevLen = composing.length
                 if (korean) pressHistory.add(input)
                 composing = if (korean) {
                     HangulComposer.append(composing, input)
@@ -780,7 +826,8 @@ class SimpleImeService : InputMethodService() {
                         if (corrected != composing) composing = corrected
                     }
                 }
-                lastComposingAt = System.currentTimeMillis()
+                prevComposingLength = prevLen
+                if (composingStart >= 0) composingEnd = composingStart + composing.length
                 ic.setComposingText(composing, 1)
                 refreshSuggestions()
                 if (shiftOn) {
@@ -793,14 +840,12 @@ class SimpleImeService : InputMethodService() {
 
     private fun onBackspace() {
         pendingAccidentalPunct = false
+        editToken++
         val ic = currentInputConnection ?: return
         // 전체 선택 등 선택 영역이 있으면 그 영역을 지웁니다.
         val selected = ic.getSelectedText(0)
         if (!selected.isNullOrEmpty()) {
-            composing = ""
-            composingStart = -1
-            composingEnd = -1
-            pressHistory.clear()
+            resetComposingState()
             ic.commitText("", 1)
             return
         }
@@ -808,25 +853,31 @@ class SimpleImeService : InputMethodService() {
             ic.deleteSurroundingText(1, 0)
             return
         }
+        val oldLen = composing.length
+        val regionStart = composingStart
+        val regionEnd = if (regionStart >= 0) regionStart + oldLen else -1
+        prevComposingLength = oldLen
         composing = dropLastJamo(composing)
         if (pressHistory.isNotEmpty()) {
             pressHistory.removeAt(pressHistory.lastIndex)
         }
-        // 밑줄 조합 영역을 다시 지정한 뒤 지웁니다. 커서가 다른 곳에
-        // 있어도 원래 커서 위치가 아니라 조합 중인 글자가 지워집니다.
-        if (composingStart >= 0 && composingEnd > composingStart) {
-            ic.setComposingRegion(composingStart, composingEnd)
+        // 밑줄 조합 영역을 원래 자리로 다시 지정한 뒤 지웁니다. 편집기가
+        // 조합 영역을 잃은 상태에서도 원래 커서 위치가 아니라 조합 중인
+        // 글자가 지워집니다.
+        if (regionStart >= 0 && regionEnd > regionStart) {
+            ic.setComposingRegion(regionStart, regionEnd)
         }
         ic.setComposingText(composing, 1)
         // 영역 끝을 줄어든 길이에 맞게 바로 갱신합니다. 백스페이스 길게
         // 누르기(60ms 반복)처럼 onUpdateSelection이 오기 전에 다음 삭제가
         // 오면, 옛 영역 끝이 뒤 글자까지 포함해 그 글자까지 지워 버립니다.
-        if (composingStart >= 0) {
+        if (composing.isEmpty()) {
+            composingStart = -1
+            composingEnd = -1
+            prevComposingLength = 0
+            suggestionStrip?.removeAllViews()
+        } else if (composingStart >= 0) {
             composingEnd = composingStart + composing.length
-            if (composing.isEmpty()) {
-                composingStart = -1
-                composingEnd = -1
-            }
         }
     }
 
@@ -977,7 +1028,13 @@ class SimpleImeService : InputMethodService() {
                 styleKey(this, candidate)
                 setOnClickListener {
                     vibrate()
+                    val prevLen = composing.length
+                    // 사용자가 고른 단어는 더 이상 누른 키 기록으로
+                    // 다시 교정하지 않습니다.
+                    if (candidate != composing) pressHistory.clear()
                     composing = candidate
+                    prevComposingLength = prevLen
+                    if (composingStart >= 0) composingEnd = composingStart + composing.length
                     currentInputConnection?.setComposingText(composing, 1)
                     refreshSuggestions()
                 }
@@ -986,8 +1043,8 @@ class SimpleImeService : InputMethodService() {
     }
 
     private fun finishComposing() {
-        val ic = currentInputConnection ?: return
-        if (composing.isNotEmpty()) {
+        val ic = currentInputConnection
+        if (ic != null && composing.isNotEmpty()) {
             ic.commitText(
                 if (shouldAutoCorrect(composing, pressHistory)) {
                     TypoCorrector.correctWithPresses(
@@ -996,12 +1053,19 @@ class SimpleImeService : InputMethodService() {
                 } else composing,
                 1
             )
-            composing = ""
         }
-        composingStart = -1
-        composingEnd = -1
-        pressHistory.clear()
-        suggestionStrip?.removeAllViews()
+        resetComposingState()
+    }
+
+    /**
+     * 커서 앞 글자 n개를 text로 바꿉니다. 삭제와 입력을 한 묶음으로 보내
+     * 편집기가 순서를 뒤집어 처리하면서 글자가 남거나 겹치는 일을 막습니다.
+     */
+    private fun replaceBeforeCursor(ic: InputConnection, count: Int, text: String) {
+        ic.beginBatchEdit()
+        ic.deleteSurroundingText(count, 0)
+        ic.commitText(text, 1)
+        ic.endBatchEdit()
     }
 
     // 비밀번호 입력창에서는 AI 교정으로 내용을 밖으로 보내지 않습니다.
@@ -1023,61 +1087,63 @@ class SimpleImeService : InputMethodService() {
     private fun commitWordWithSpace() {
         val ic = currentInputConnection ?: return
         val word = composing
-        composing = ""
-        composingStart = -1
-        composingEnd = -1
         val presses = pressHistory.toList()
-        pressHistory.clear()
+        resetComposingState()
         if (word.isEmpty()) {
             ic.commitText(" ", 1)
             mainHandler.post { refreshSuggestions() }
             return
         }
+        // 자모가 섞였거나 쌍자음으로 합쳐진 단어는 AI와 상관없이 먼저
+        // 로컬에서 고칩니다. 예전에는 AI를 켜면 이 교정을 건너뛰어
+        // 깨진 자모가 그대로 AI로 넘어갔습니다.
+        val local = if (shouldAutoCorrect(word, presses)) {
+            TypoCorrector.correctWithPresses(
+                word, presses, autoOnly = true, final = true
+            )
+        } else word
+        ic.commitText("$local ", 1)
+        mainHandler.post { refreshSuggestions() }
+
         val prefs = getSharedPreferences("ai_prefs", MODE_PRIVATE)
         val endpoint = prefs.getString("endpoint", "") ?: ""
         val apiKey = prefs.getString("api_key", "") ?: ""
         val model = prefs.getString("model", "") ?: ""
-        if (aiEnabled() && !isSensitiveField() && word.none { it.isDigit() } && endpoint.isNotBlank() && apiKey.isNotBlank()) {
-            ic.commitText("$word ", 1)
-            mainHandler.post { refreshSuggestions() }
-            thread {
-                val corrected = AiCorrector.correct(word, endpoint, apiKey, model)
-                    ?: TypoCorrector.correctWithPresses(
-                        word, presses, autoOnly = true, final = true
-                    )
-                if (corrected != word) {
-                    mainHandler.post {
-                        val conn = currentInputConnection ?: return@post
-                        // AI 응답이 늦게 오면 그 사이 다음 단어를
-                        // 치고 있을 수 있습니다. 커서 앞이 아직
-                        // 원래 단어+스페이스일 때만 교체하고,
-                        // 아니면 새로 친 글자를 지우지 않게 건너뜁니다.
-                        val beforeCursor = conn
-                            .getTextBeforeCursor(word.length + 1, 0)
-                            ?.toString()
-                        if (beforeCursor == "$word ") {
-                            conn.deleteSurroundingText(word.length + 1, 0)
-                            conn.commitText("$corrected ", 1)
-                            refreshSuggestions()
-                        }
-                    }
+        if (!aiEnabled() || isSensitiveField() ||
+            local.none { it.isLetter() } || local.any { it.isDigit() } ||
+            local.any { it.code in 0x3131..0x3163 } ||
+            endpoint.isBlank() || apiKey.isBlank()
+        ) return
+
+        val token = editToken
+        val expected = "$local "
+        thread {
+            val ai = AiCorrector.correct(local, endpoint, apiKey, model) ?: return@thread
+            if (ai == local) return@thread
+            // 모델이 문장을 매끄럽게 다듬어 다른 단어로 바꿔 버리는 것
+            // (예: 개발중인데 -> 개발자인데)은 적용하지 않습니다.
+            if (!TypoCorrector.isSafeAiCorrection(local, ai)) return@thread
+            mainHandler.post {
+                // 응답을 기다리는 사이 다른 글자를 쳤거나 커서가 옮겨졌으면
+                // 새로 친 글자를 건드리지 않게 그냥 넘어갑니다.
+                if (editToken != token || composing.isNotEmpty()) return@post
+                val conn = currentInputConnection ?: return@post
+                val beforeCursor = conn
+                    .getTextBeforeCursor(expected.length, 0)
+                    ?.toString()
+                if (beforeCursor == expected) {
+                    replaceBeforeCursor(conn, expected.length, "$ai ")
+                    refreshSuggestions()
                 }
             }
-        } else {
-            val committed = if (shouldAutoCorrect(word, presses)) {
-                TypoCorrector.correctWithPresses(
-                    word, presses, autoOnly = true, final = true
-                )
-            } else word
-            ic.commitText(committed + " ", 1)
-            mainHandler.post { refreshSuggestions() }
         }
     }
 
-    /** 마침표 길게 누르기: 입력한 전체 텍스트 맞춤법 교정 */
+    /** 스페이스 길게 누르기: 입력한 전체 텍스트 맞춤법 교정 */
     private fun correctWholeText() {
         val ic = currentInputConnection ?: return
         finishComposing()
+        editToken++
         val before = ic.getTextBeforeCursor(2000, 0)?.toString() ?: return
         if (before.isBlank()) return
         val prefs = getSharedPreferences("ai_prefs", MODE_PRIVATE)
@@ -1086,10 +1152,14 @@ class SimpleImeService : InputMethodService() {
         val model = prefs.getString("model", "") ?: ""
         // 숫자가 섞인 전체 텍스트도 AI로 보내지 않습니다.
         if (aiEnabled() && !isSensitiveField() && before.none { it.isDigit() } && endpoint.isNotBlank() && apiKey.isNotBlank()) {
+            val token = editToken
             thread {
                 val corrected = AiCorrector.correct(before, endpoint, apiKey, model)
-                if (!corrected.isNullOrBlank() && corrected != before) {
+                if (!corrected.isNullOrBlank() && corrected != before &&
+                    TypoCorrector.isSafeWholeTextCorrection(before, corrected)
+                ) {
                     mainHandler.post {
+                        if (editToken != token || composing.isNotEmpty()) return@post
                         val conn = currentInputConnection ?: return@post
                         // 전체 교정도 응답을 기다리는 사이 더 쳤으면
                         // 커서 앞이 원래 텍스트와 다릅니다. 그때는
@@ -1098,19 +1168,18 @@ class SimpleImeService : InputMethodService() {
                             .getTextBeforeCursor(before.length, 0)
                             ?.toString()
                         if (beforeCursor == before) {
-                            conn.deleteSurroundingText(before.length, 0)
-                            conn.commitText(corrected, 1)
+                            replaceBeforeCursor(conn, before.length, corrected)
                         }
                     }
                 }
             }
         } else {
             val corrected = before.split(" ").joinToString(" ") {
-                TypoCorrector.correct(it)
+                // 작은 영어 사전에서 가깝다는 이유만으로 단어를 바꾸지 않습니다.
+                TypoCorrector.correct(it, fuzzyEnglish = false)
             }
             if (corrected != before) {
-                ic.deleteSurroundingText(before.length, 0)
-                ic.commitText(corrected, 1)
+                replaceBeforeCursor(ic, before.length, corrected)
             }
         }
     }
