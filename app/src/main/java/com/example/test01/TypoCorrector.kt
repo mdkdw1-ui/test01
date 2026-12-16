@@ -16,7 +16,7 @@ private val enDict: Set<String> = setOf(
 )
 
 private val koReplacements: List<Pair<String, String>> = listOf(
-"벼루ㅗ" to "별로", "엊ㄱ나" to "없나", "마치머ㅛ" to "마침표", "마치머표" to "마침표", "마침머" to "마침표",
+"벼루ㅗ" to "별로", "브뤄" to "블러", "블로" to "블러", "운래" to "원래", "찍힐" to "찍힐", "눌리는거" to "눌리는 거", "해달라고" to "해달라고", "올라가버렸네" to "올라가 버렸네", "안물어보고" to "안 물어보고", "물어보자" to "물어보자", "추천단어" to "추천 단어", "다음단어" to "다음 단어", "맞춤법오타" to "맞춤법 오타", "단모음" to "단모음", "단자음" to "단자음", "자동수정" to "자동 수정", "자동교정" to "자동 교정", "엊ㄱ나" to "없나", "마치머ㅛ" to "마침표", "마치머표" to "마침표", "마침머" to "마침표",
 "운래" to "원래", "보여쥬" to "보여줘", "춫ㄴ" to "추천", "됬" to "됐", "됍" to "됨", "됬다" to "됐다", "됬어" to "됐어",
 "몇일" to "며칠", "오랫만" to "오랜만", "금새" to "금세",
 "어떻해" to "어떻게", "역활" to "역할", "할께" to "할게",
@@ -260,6 +260,18 @@ private fun isWeird(text: String): Boolean {
     return false
 }
 
+fun completions(prefix: String): List<String> {
+    if (prefix.length < 2) return emptyList()
+    return koDict.filter { it.startsWith(prefix) && it != prefix }
+        .sortedBy { it.length }.take(4)
+}
+
+fun fixAccidentalPunct(text: String): String {
+    // 문장 중간에 잘못 찍힌 구두점을 스페이스로 바꿉니다.
+    return text.replace(Regex("([가-힣])[.,!?;:]([가-힣])"), "$1 $2")
+        .replace(Regex(" ([.,!?;:])"), " ")
+}
+
 private fun composePresses(presses: List<String>): String {
     var result = ""
     for (press in presses) result = HangulComposer.append(result, press)
@@ -335,7 +347,7 @@ fun correctWithPresses(
             val candidatePresses = presses.toMutableList()
             candidatePresses[i] = key
             val candidate = composePresses(candidatePresses)
-            if (candidate == word || candidate.length != word.length) continue
+            if (candidate == word || (candidate.length != word.length && !wordWeird)) continue
             if (autoOnly && isWeird(candidate)) continue
             var score = 0
             if (candidate in koDict) score += 30

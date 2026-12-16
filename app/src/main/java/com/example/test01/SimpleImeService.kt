@@ -43,6 +43,7 @@ class SimpleImeService : InputMethodService() {
     private var symbolMode = false
     private var clipboardMode = false
     private var punctuationMode = false
+    private var pendingAccidentalPunct = false
     private var symbolPage2 = false
     private var composing = ""
     private var composingStart = -1
@@ -705,19 +706,33 @@ class SimpleImeService : InputMethodService() {
                 prefs.edit().putBoolean("ai_enabled", !aiEnabled()).apply()
                 setInputView(onCreateInputView())
             }
-            " " -> commitWordWithSpace()
+            " " -> { pendingAccidentalPunct = false; commitWordWithSpace() }
             else -> {
                 if (symbolMode || key.length == 1 && key[0].isDigit() ||
                     key in listOf(",", ".", "!", "?")
                 ) {
                     finishComposing()
                     ic.commitText(key, 1)
+                    // 스페이스를 누르다 마침표·느낌표 등을 잘못 누른 경우를
+                    // 다음 글자가 바로 이어질 때 알아채기 위해 표시합니다.
+                    pendingAccidentalPunct = key in listOf(",", ".", "!", "?", ";", ":")
                     return
                 }
                 val input = when {
                     korean && shiftOn -> koShift[key] ?: key
                     !korean && shiftOn -> key.uppercase()
                     else -> key
+                }
+                if (pendingAccidentalPunct) {
+                    pendingAccidentalPunct = false
+                    val before = ic.getTextBeforeCursor(2, 0)?.toString() ?: ""
+                    if (before.isNotEmpty() &&
+                        before.last() in listOf(',', '.', '!', '?', ';', ':')
+                    ) {
+                        // 문장 끝이 아닌데 찍힌 구두점은 스페이스로 바꿉니다.
+                        ic.deleteSurroundingText(1, 0)
+                        ic.commitText(" ", 1)
+                    }
                 }
                 if (korean) pressHistory.add(input)
                 composing = if (korean) {
@@ -835,7 +850,56 @@ class SimpleImeService : InputMethodService() {
         "맞춤법" to listOf("교정", "검사", "추천"),
         "오타" to listOf("수정", "교정", "때문에"),
         "마침표" to listOf("팝업", "키", "선택"),
-        "숫자" to listOf("줄", "키", "입력")
+        "숫자" to listOf("줄", "키", "입력"),
+        "안녕하세요" to listOf("감사합니다", "반갑습니다"),
+        "감사합니다" to listOf("정말", "많이"),
+        "죄송합니다" to listOf("정말", "많이"),
+        "괜찮아요" to listOf("감사합니다", "걱정 마세요"),
+        "알겠습니다" to listOf("감사합니다", "확인할게요"),
+        "확인했어요" to listOf("감사합니다", "수정할게요"),
+        "수정했어요" to listOf("확인해주세요", "빌드해줘"),
+        "빌드" to listOf("성공", "실패", "해줘"),
+        "성공" to listOf("했어요", "했습니다"),
+        "실패" to listOf("했어요", "원인", "로그"),
+        "로그" to listOf("확인", "보여줘", "읽어줘"),
+        "파일" to listOf("확인", "보내줘", "수정"),
+        "사진" to listOf("보여줘", "확인", "처럼"),
+        "처럼" to listOf("해줘", "만들어줘", "보이게"),
+        "자동" to listOf("수정", "교정", "으로"),
+        "추천" to listOf("단어", "해줘", "부탁해요"),
+        "다음" to listOf("단어", "추천", "으로"),
+        "스페이스" to listOf("누르면", "키", "옆"),
+        "눌리는" to listOf("거", "경우", "문제"),
+        "경우" to listOf("자동", "수정", "에는"),
+        "문제" to listOf("수정", "해결", "확인"),
+        "해결" to listOf("해줘", "했어요", "방법"),
+        "방법" to listOf("알려줘", "으로", "은"),
+        "알려줘" to listOf("자세히", "빨리"),
+        "보여줘" to listOf("자세히", "다시"),
+        "해줘" to listOf("빨리", "자세히", "다시"),
+        "해주세요" to listOf("감사합니다", "부탁해요"),
+        "부탁해요" to listOf("감사합니다"),
+        "걱정" to listOf("마세요", "돼요", "없어요"),
+        "생각" to listOf("해요", "나서", "보다"),
+        "시간" to listOf("있어요", "없어요", "돼요"),
+        "사람" to listOf("들이", "마다", "은"),
+        "여기" to listOf("있어요", "에서", "까지"),
+        "저기" to listOf("있어요", "에서", "까지"),
+        "어디" to listOf("있어요", "예요", "까지"),
+        "무엇" to listOf("인가요", "을", "이"),
+        "왜" to listOf("그런지", "안", "그래요"),
+        "다시" to listOf("해줘", "확인", "시작"),
+        "먼저" to listOf("갈게요", "먹어요", "하세요"),
+        "함께" to listOf("가요", "해요", "먹어요"),
+        "설정" to listOf("확인", "변경", "에서"),
+        "화면" to listOf("확인", "크기", "위치"),
+        "위치" to listOf("확인", "조정", "이동"),
+        "크기" to listOf("조정", "확인", "변경"),
+        "배치" to listOf("변경", "확인", "조정"),
+        "오른쪽" to listOf("끝", "위", "아래"),
+        "왼쪽" to listOf("끝", "위", "아래"),
+        "위쪽" to listOf("으로", "에", "확인"),
+        "아래쪽" to listOf("으로", "에", "확인")
     )
 
     private fun refreshSuggestions() {
@@ -845,8 +909,11 @@ class SimpleImeService : InputMethodService() {
             // 조합 중이 아니면 앞 단어 맥락으로 다음 단어를 추천합니다.
             val before = currentInputConnection
                 ?.getTextBeforeCursor(50, 0)?.toString() ?: return
-            val lastWord = before.trim().split(" ").lastOrNull() ?: return
-            val next = nextWords[lastWord] ?: return
+            val lastWord = before.trim().trimEnd('.', ',', '!', '?', ';', ':')
+                .split(" ").lastOrNull()?.trimEnd('.', ',', '!', '?') ?: return
+            val next = nextWords[lastWord]
+                ?: nextWords.entries.firstOrNull { lastWord.endsWith(it.key) }?.value
+                ?: return
             next.forEach { candidate ->
                 strip.addView(Button(this).apply {
                     text = candidate
@@ -868,7 +935,8 @@ class SimpleImeService : InputMethodService() {
             return
         }
         val corrected = TypoCorrector.correctWithPresses(composing, pressHistory)
-        val candidates = listOf(composing, corrected).distinct()
+        val candidates = (listOf(composing, corrected) +
+            TypoCorrector.completions(composing)).distinct().take(5)
         candidates.forEach { candidate ->
             strip.addView(Button(this).apply {
                 text = candidate
