@@ -94,6 +94,21 @@ class SelectionSyncTest {
             SelectionAction.CLEAR_ONLY,
             decide(2, 5, 7, 7, 12, candStart = -1, candEnd = -1, prevLen = 1, before = "다른글")
         )
+        // 커서 앞 글자를 읽을 수 없어도 커서가 예상과 다르게 움직였으면 확정된 것으로 봅니다.
+        assertEquals(
+            SelectionAction.CLEAR_ONLY,
+            decide(2, 5, 7, 7, 20, candStart = -1, candEnd = -1, prevLen = 1, before = null)
+        )
+    }
+
+    @Test
+    fun unreadableTextWithoutCursorMoveKeepsComposing() {
+        // 커서 앞 글자를 못 읽고 커서도 그대로면, 확정하면 자모가 끊길 수 있으므로
+        // 조합을 유지합니다.
+        assertEquals(
+            SelectionAction.ECHO_LEARN,
+            decide(2, -1, -1, 7, 7, candStart = -1, candEnd = -1, prevLen = 2, before = null)
+        )
     }
 
     @Test

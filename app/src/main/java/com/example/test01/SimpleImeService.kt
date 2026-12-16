@@ -652,7 +652,7 @@ class SimpleImeService : InputMethodService() {
                 if (candidatesStart >= 0 && candidatesEnd - candidatesStart == len) {
                     composingStart = candidatesStart
                     composingEnd = candidatesEnd
-                } else {
+                } else if (newSelStart >= len) {
                     composingStart = newSelStart - len
                     composingEnd = newSelStart
                 }
