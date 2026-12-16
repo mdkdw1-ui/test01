@@ -292,7 +292,11 @@ private fun composePresses(presses: List<String>): String {
 fun correctWithPresses(
     word: String,
     presses: List<String>,
-    autoOnly: Boolean = false
+    autoOnly: Boolean = false,
+    // final=true는 스페이스·엔터·커서 이동으로 단어를 확정하는
+    // 순간입니다. 입력 중(final=false)에는 다음 모음이 붙을 수
+    // 있어 끝 낱자를 건드리지 않습니다.
+    final: Boolean = false
 ): String {
     // autoOnly(묻지 않고 고치는 경로)에서는 맞춤법 사전 교정을
     // 적용하지 않습니다. 맞춤법은 추천 줄에서 골라야 바뀝니다.
@@ -311,6 +315,16 @@ fun correctWithPresses(
         // 추천 줄에서 골라야만 바뀝니다.
         for ((wrong, right) in koReplacements) {
             if (word == wrong && !isWeird(right)) return right
+        }
+        // 확정 순간에만, 합쳐지지 못하고 끝에 홀로 남은 낱자
+        // 하나를 떼어 냅니다. 예: ㅇㅕㄴ결ㅇ -> 연결ㅇ -> 연결
+        // 입력 중에는 연결ㅇ 뒤에 ㅣ가 붙어 연결이가 될 수 있어
+        // 건드리지 않고, ㅋㅋ 같은 낱자만 있는 입력도 그대로 둡니다.
+        if (final && normalized.length >= 2 &&
+            normalized.last().code in 0x3131..0x3163
+        ) {
+            val trimmed = normalized.dropLast(1)
+            if (trimmed.isNotEmpty() && !isWeird(trimmed)) return trimmed
         }
     }
     if (presses.size < 2 || word in koDict) return word

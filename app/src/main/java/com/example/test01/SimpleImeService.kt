@@ -613,7 +613,7 @@ class SimpleImeService : InputMethodService() {
                 shouldAutoCorrect(composing, pressHistory)
             ) {
                 val corrected = TypoCorrector.correctWithPresses(
-                    composing, pressHistory, autoOnly = true
+                    composing, pressHistory, autoOnly = true, final = true
                 )
                 if (corrected != composing) {
                     // 바깥을 탭하면 에디터가 조합 영역을 이미 해제한
@@ -977,7 +977,7 @@ class SimpleImeService : InputMethodService() {
             ic.commitText(
                 if (shouldAutoCorrect(composing, pressHistory)) {
                     TypoCorrector.correctWithPresses(
-                        composing, pressHistory, autoOnly = true
+                        composing, pressHistory, autoOnly = true, final = true
                     )
                 } else composing,
                 1
@@ -1029,21 +1029,30 @@ class SimpleImeService : InputMethodService() {
             thread {
                 val corrected = AiCorrector.correct(word, endpoint, apiKey, model)
                     ?: TypoCorrector.correctWithPresses(
-                        word, presses, autoOnly = true
+                        word, presses, autoOnly = true, final = true
                     )
                 if (corrected != word) {
                     mainHandler.post {
                         val conn = currentInputConnection ?: return@post
-                        conn.deleteSurroundingText(word.length + 1, 0)
-                        conn.commitText("$corrected ", 1)
-                        refreshSuggestions()
+                        // AI 응답이 늦게 오면 그 사이 다음 단어를
+                        // 치고 있을 수 있습니다. 커서 앞이 아직
+                        // 원래 단어+스페이스일 때만 교체하고,
+                        // 아니면 새로 친 글자를 지우지 않게 건너뜁니다.
+                        val beforeCursor = conn
+                            .getTextBeforeCursor(word.length + 1, 0)
+                            ?.toString()
+                        if (beforeCursor == "$word ") {
+                            conn.deleteSurroundingText(word.length + 1, 0)
+                            conn.commitText("$corrected ", 1)
+                            refreshSuggestions()
+                        }
                     }
                 }
             }
         } else {
             val committed = if (shouldAutoCorrect(word, presses)) {
                 TypoCorrector.correctWithPresses(
-                    word, presses, autoOnly = true
+                    word, presses, autoOnly = true, final = true
                 )
             } else word
             ic.commitText(committed + " ", 1)
@@ -1068,8 +1077,16 @@ class SimpleImeService : InputMethodService() {
                 if (!corrected.isNullOrBlank() && corrected != before) {
                     mainHandler.post {
                         val conn = currentInputConnection ?: return@post
-                        conn.deleteSurroundingText(before.length, 0)
-                        conn.commitText(corrected, 1)
+                        // 전체 교정도 응답을 기다리는 사이 더 쳤으면
+                        // 커서 앞이 원래 텍스트와 다릅니다. 그때는
+                        // 새로 친 글자까지 지우지 않게 건너뜁니다.
+                        val beforeCursor = conn
+                            .getTextBeforeCursor(before.length, 0)
+                            ?.toString()
+                        if (beforeCursor == before) {
+                            conn.deleteSurroundingText(before.length, 0)
+                            conn.commitText(corrected, 1)
+                        }
                     }
                 }
             }
