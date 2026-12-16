@@ -59,6 +59,7 @@ class SimpleImeService : InputMethodService() {
     private var suggestionStrip: LinearLayout? = null
     private val previewHandler = Handler(Looper.getMainLooper())
     private var clipListener: ClipboardManager.OnPrimaryClipChangedListener? = null
+    private val suggestionRefresh = Runnable { refreshSuggestions() }
 
     override fun onCreate() {
         super.onCreate()
@@ -803,7 +804,10 @@ class SimpleImeService : InputMethodService() {
                 }
                 lastComposingAt = System.currentTimeMillis()
                 ic.setComposingText(composing, 1)
-                refreshSuggestions()
+                // 추천 줄은 매 키마다 다시 만들지 않고 잠깐 모아서
+                // 갱신해 키 반응을 빠르게 합니다.
+                mainHandler.removeCallbacks(suggestionRefresh)
+                mainHandler.postDelayed(suggestionRefresh, 90)
                 if (shiftOn) {
                     shiftOn = false
                     setInputView(onCreateInputView())
