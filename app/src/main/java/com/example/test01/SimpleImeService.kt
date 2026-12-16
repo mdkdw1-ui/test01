@@ -58,6 +58,27 @@ class SimpleImeService : InputMethodService() {
     private var inlineStrip: LinearLayout? = null
     private var suggestionStrip: LinearLayout? = null
     private val previewHandler = Handler(Looper.getMainLooper())
+    private var clipListener: ClipboardManager.OnPrimaryClipChangedListener? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        // 복사할 때마다 기록에 쌓습니다. 키보드를 열 때 한 번만
+        // 읽으면 두 번째 복사가 기록에 안 남습니다.
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val listener = ClipboardManager.OnPrimaryClipChangedListener {
+            rememberClipboard()
+            if (clipboardMode) setInputView(onCreateInputView())
+        }
+        clipListener = listener
+        clipboard.addPrimaryClipChangedListener(listener)
+        rememberClipboard()
+    }
+
+    override fun onDestroy() {
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipListener?.let { clipboard.removePrimaryClipChangedListener(it) }
+        super.onDestroy()
+    }
 
     private val numberRow = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
     private val koRows = listOf(
