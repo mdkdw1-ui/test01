@@ -105,15 +105,6 @@ class SimpleImeService : InputMethodService() {
     override fun onCreateInputView(): View {
         rememberClipboard()
         val content = if (clipboardMode) clipboardView() else keyboardView()
-        // 마침표 팝업: 원래 키보드는 약간 블러 처리하고
-        // 사진처럼 가운데 카드로 띄웁니다.
-        if (punctuationMode && Build.VERSION.SDK_INT >= 31) {
-            content.setRenderEffect(
-                android.graphics.RenderEffect.createBlurEffect(
-                    14f, 14f, android.graphics.Shader.TileMode.CLAMP
-                )
-            )
-        }
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
         }
@@ -136,6 +127,15 @@ class SimpleImeService : InputMethodService() {
         suggestionStrip = suggestions
         column.addView(suggestions)
         column.addView(content)
+        // 마침표 팝업: 추천 줄까지 원래 키보드 전체를 약간 블러
+        // 처리하고 사진처럼 가운데 카드로 띄웁니다.
+        if (punctuationMode && Build.VERSION.SDK_INT >= 31) {
+            column.setRenderEffect(
+                android.graphics.RenderEffect.createBlurEffect(
+                    14f, 14f, android.graphics.Shader.TileMode.CLAMP
+                )
+            )
+        }
         refreshSuggestions()
         val frame = FrameLayout(this)
         frame.addView(column)
@@ -166,13 +166,25 @@ class SimpleImeService : InputMethodService() {
         keyPreview = preview
         frame.addView(preview)
         if (punctuationMode) {
+            // 스크림 높이를 고정값으로 두면 그만큼 입력 창이 커져
+            // 키보드가 위로 밀려 올라갑니다. 실제 키보드 높이를 재서
+            // 딱 그만큼만 덮어야 키보드가 아래쪽에 그대로 있습니다.
+            column.measure(
+                View.MeasureSpec.makeMeasureSpec(
+                    resources.displayMetrics.widthPixels,
+                    View.MeasureSpec.EXACTLY
+                ),
+                View.MeasureSpec.makeMeasureSpec(
+                    0, View.MeasureSpec.UNSPECIFIED
+                )
+            )
             // 팝업 바깥을 누르면 닫히고, 블러된 키보드가
             // 팝업 아래에서 눌리지 않도록 전체를 덮습니다.
             val scrim = View(this).apply {
                 setBackgroundColor(0x33000000)
                 layoutParams = FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
-                    dp(380)
+                    column.measuredHeight
                 )
                 setOnClickListener {
                     punctuationMode = false
@@ -186,8 +198,9 @@ class SimpleImeService : InputMethodService() {
                 (resources.displayMetrics.widthPixels * 0.72).toInt(),
                 ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply {
-                gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-                topMargin = dp(90)
+                // 프레임 높이가 키보드 높이와 같으므로 가운데 정렬이
+                // 곧 키보드 영역 한가운데입니다.
+                gravity = Gravity.CENTER
             }
             frame.addView(popup)
         }
