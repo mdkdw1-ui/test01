@@ -20,7 +20,14 @@ object HangulComposer {
         "ㅜㅓ" to "ㅝ",
         "ㅜㅔ" to "ㅞ",
         "ㅜㅣ" to "ㅟ",
-        "ㅡㅣ" to "ㅢ"
+        "ㅡㅣ" to "ㅢ",
+        // 단모음만 두고 두 번 눌러 ㅑㅕㅛㅠㅒㅖ를 만듭니다.
+        "ㅏㅏ" to "ㅑ",
+        "ㅐㅐ" to "ㅒ",
+        "ㅓㅓ" to "ㅕ",
+        "ㅔㅔ" to "ㅖ",
+        "ㅗㅗ" to "ㅛ",
+        "ㅜㅜ" to "ㅠ"
     )
 
     private val COMPOUND_JONGSEONG = mapOf(
