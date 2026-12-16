@@ -660,6 +660,9 @@ class SimpleImeService : InputMethodService() {
     private fun onKey(key: String) {
         vibrate()
         val ic = currentInputConnection ?: return
+        if (key in listOf("⏎", "한/영", "?!", "가", "🎤", "📋")) {
+            pendingAccidentalPunct = false
+        }
         when (key) {
             "⌫" -> onBackspace()
             "⏎" -> {
@@ -709,13 +712,21 @@ class SimpleImeService : InputMethodService() {
             " " -> { pendingAccidentalPunct = false; commitWordWithSpace() }
             else -> {
                 if (symbolMode || key.length == 1 && key[0].isDigit() ||
-                    key in listOf(",", ".", "!", "?")
+                    // 마침표 팝업에서 고른 기호(; : # ♡ 등)가 아래줄
+                    // 키에 기억된 경우도 조합 글자가 아니라 바로 입력합니다.
+                    key in listOf(",", ".", "!", "?", ";", ":",
+                        "#", "*", "♡", "^", "~", "@", "'")
                 ) {
                     finishComposing()
                     ic.commitText(key, 1)
                     // 스페이스를 누르다 마침표·느낌표 등을 잘못 누른 경우를
                     // 다음 글자가 바로 이어질 때 알아채기 위해 표시합니다.
-                    pendingAccidentalPunct = key in listOf(",", ".", "!", "?", ";", ":")
+                    // 기호 패널에서 일부러 찍은 구두점과 영어 입력
+                    // (example.com, test01.apk 등)은 건드리지 않습니다.
+                    // 한글 모드 아래줄에서 스페이스 옆 키를 잘못 누른
+                    // 경우만 자동 수정 후보로 표시합니다.
+                    pendingAccidentalPunct = !symbolMode && korean &&
+                        key in listOf(",", ".", "!", "?", ";", ":")
                     return
                 }
                 val input = when {
@@ -726,8 +737,9 @@ class SimpleImeService : InputMethodService() {
                 if (pendingAccidentalPunct) {
                     pendingAccidentalPunct = false
                     val before = ic.getTextBeforeCursor(2, 0)?.toString() ?: ""
-                    if (before.isNotEmpty() &&
-                        before.last() in listOf(',', '.', '!', '?', ';', ':')
+                    if (korean && before.length == 2 &&
+                        before.last() in listOf(',', '.', '!', '?', ';', ':') &&
+                        before[0].code in 0xAC00..0xD7A3
                     ) {
                         // 문장 끝이 아닌데 찍힌 구두점은 스페이스로 바꿉니다.
                         ic.deleteSurroundingText(1, 0)
@@ -766,6 +778,7 @@ class SimpleImeService : InputMethodService() {
     }
 
     private fun onBackspace() {
+        pendingAccidentalPunct = false
         val ic = currentInputConnection ?: return
         // 전체 선택 등 선택 영역이 있으면 그 영역을 지웁니다.
         val selected = ic.getSelectedText(0)
@@ -1101,6 +1114,7 @@ class SimpleImeService : InputMethodService() {
                 setOnClickListener {
                     vibrate()
                     setLastPunct(mark)
+                    pendingAccidentalPunct = false
                     currentInputConnection?.commitText(mark, 1)
                     punctuationMode = false
                     setInputView(onCreateInputView())

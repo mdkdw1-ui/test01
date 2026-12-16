@@ -178,11 +178,9 @@ private val koReplacements: List<Pair<String, String>> = listOf(
 fun correct(text: String): String {
 if (text.isBlank()) return text
 
-var result = text
 for ((wrong, right) in koReplacements) {
-if (result.contains(wrong)) result = result.replace(wrong, right)
+if (text == wrong) return right
 }
-if (result != text) return result
 
 if (text.length < 3) return text
 if (!text.all { it.isLetter() }) return text
@@ -301,11 +299,9 @@ fun correctWithPresses(
         // 예: 벼루ㅗ -> 별로, 엊ㄱ나 -> 없나, 마치머ㅛ -> 마침표
         // 자모가 없는 맞춤법 오타(때무네 등)는 여기에 걸리지 않아
         // 추천 줄에서 골라야만 바뀝니다.
-        var fixed = word
         for ((wrong, right) in koReplacements) {
-            if (fixed.contains(wrong)) fixed = fixed.replace(wrong, right)
+            if (word == wrong && !isWeird(right)) return right
         }
-        if (fixed != word && !isWeird(fixed)) return fixed
     }
     if (presses.size < 2 || word in koDict) return word
     val wordWeird = isWeird(word)
@@ -334,8 +330,10 @@ fun correctWithPresses(
     }
     // 옆 키 후보는 맞춤법 교정에 가까우므로, 자동 경로에서는
     // 단자모처럼 이상한 글자가 사라지는 경우에만 씁니다.
-    if (autoOnly && !wordWeird) {
-        return if (best != null && bestScore >= 5) best else word
+    if (autoOnly) {
+        // 제대로 친 단어가 이상하게 바뀌지 않도록, 자동 경로는
+        // 사전에 있는 쌍자음 후보만 적용하고 옆 키 추정은 하지 않습니다.
+        return if (best != null && best in koDict) best else word
     }
     for (i in presses.indices) {
         val pos = keyPositions[presses[i]] ?: continue
