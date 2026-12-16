@@ -172,7 +172,7 @@ class SimpleImeService : InputMethodService() {
                 setBackgroundColor(0x33000000)
                 layoutParams = FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT
+                    dp(380)
                 )
                 setOnClickListener {
                     punctuationMode = false
@@ -186,7 +186,8 @@ class SimpleImeService : InputMethodService() {
                 (resources.displayMetrics.widthPixels * 0.72).toInt(),
                 ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply {
-                gravity = Gravity.CENTER
+                gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                topMargin = dp(90)
             }
             frame.addView(popup)
         }
@@ -847,7 +848,7 @@ class SimpleImeService : InputMethodService() {
                     setOnClickListener {
                         vibrate()
                         currentInputConnection?.commitText(candidate + " ", 1)
-                        refreshSuggestions()
+                        mainHandler.post { refreshSuggestions() }
                     }
                 })
             }
@@ -921,6 +922,7 @@ class SimpleImeService : InputMethodService() {
         pressHistory.clear()
         if (word.isEmpty()) {
             ic.commitText(" ", 1)
+            mainHandler.post { refreshSuggestions() }
             return
         }
         val prefs = getSharedPreferences("ai_prefs", MODE_PRIVATE)
@@ -929,6 +931,7 @@ class SimpleImeService : InputMethodService() {
         val model = prefs.getString("model", "") ?: ""
         if (aiEnabled() && !isSensitiveField() && word.none { it.isDigit() } && endpoint.isNotBlank() && apiKey.isNotBlank()) {
             ic.commitText("$word ", 1)
+            mainHandler.post { refreshSuggestions() }
             thread {
                 val corrected = AiCorrector.correct(word, endpoint, apiKey, model)
                     ?: TypoCorrector.correctWithPresses(
@@ -939,6 +942,7 @@ class SimpleImeService : InputMethodService() {
                         val conn = currentInputConnection ?: return@post
                         conn.deleteSurroundingText(word.length + 1, 0)
                         conn.commitText("$corrected ", 1)
+                        refreshSuggestions()
                     }
                 }
             }
@@ -949,6 +953,7 @@ class SimpleImeService : InputMethodService() {
                 )
             } else word
             ic.commitText(committed + " ", 1)
+            mainHandler.post { refreshSuggestions() }
         }
     }
 
