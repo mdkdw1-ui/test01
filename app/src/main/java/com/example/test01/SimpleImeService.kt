@@ -45,6 +45,9 @@ class SimpleImeService : InputMethodService() {
     private var punctuationMode = false
     private var pendingAccidentalPunct = false
     private var lastComposingAt = 0L
+    private var lastTapAt = 0L
+    private var lastTapPos = -1
+    private var lastKeyAt = 0L
     private var symbolPage2 = false
     private var composing = ""
     private var composingStart = -1
@@ -701,6 +704,23 @@ class SimpleImeService : InputMethodService() {
             composingStart = candidatesStart
             composingEnd = candidatesEnd
         }
+        // 글자 칠 곳을 두 번 누르면 붙여넣기 패널을 띄웁니다.
+        // 타이핑 직후의 커서 이동은 탭으로 세지 않습니다.
+        val now = System.currentTimeMillis()
+        if (composing.isEmpty() && !clipboardMode &&
+            now - lastKeyAt > 600
+        ) {
+            if (now - lastTapAt < 500 &&
+                kotlin.math.abs(newSelStart - lastTapPos) <= 2
+            ) {
+                lastTapAt = 0L
+                clipboardMode = true
+                setInputView(onCreateInputView())
+            } else {
+                lastTapAt = now
+                lastTapPos = newSelStart
+            }
+        }
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
@@ -710,6 +730,7 @@ class SimpleImeService : InputMethodService() {
     }
 
     private fun onKey(key: String) {
+        lastKeyAt = System.currentTimeMillis()
         vibrate()
         val ic = currentInputConnection ?: return
         if (key in listOf("⏎", "한/영", "?!", "가", "🎤", "📋")) {
