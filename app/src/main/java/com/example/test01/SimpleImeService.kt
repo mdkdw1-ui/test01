@@ -592,6 +592,11 @@ class SimpleImeService : InputMethodService() {
         composing = ""
         composingStart = -1
         composingEnd = -1
+        // A new editor must not inherit correction context from the previous field.
+        pressHistory.clear()
+        pendingAccidentalPunct = false
+        lastComposingAt = 0L
+        backspaceRepeating = false
         clipboardMode = false
         punctuationMode = false
         setInputView(onCreateInputView())
