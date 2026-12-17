@@ -578,6 +578,21 @@ private fun isSegmentedDictWord(candidate: String): Boolean {
     return false
 }
 
+// 한 글자 조사입니다. 사전 단어 뒤에 조사가 붙은 형태는
+// 사전에 통째로 없어도 제대로 친 말로 봅니다. 예: 여행+은
+private val particles = setOf(
+    "은", "는", "이", "가", "을", "를", "의",
+    "도", "에", "만", "로", "와", "과", "랑"
+)
+
+/** 후보가 사전 단어(또는 사전 단어 두 개)+한 글자 조사인지 봅니다. */
+private fun isParticleSegmentedWord(candidate: String): Boolean {
+    if (candidate.length < 3) return false
+    if (candidate.takeLast(1) !in particles) return false
+    val stem = candidate.dropLast(1)
+    return stem in koDict || isSegmentedDictWord(stem)
+}
+
 /**
  * 확정 순간에만 쓰는 일반 교정입니다.
  *
@@ -598,24 +613,36 @@ private fun isSegmentedDictWord(candidate: String): Boolean {
  * - 첫 키는 바꾸지 않고, 옆 키는 열 차이 1.0까지만 봅니다.
  *   프로그램->으로그래 같은 오교정 방지.
  * - 후보가 사전에 있거나 사전 단어 두 개로 나뉠 때만 인정합니다.
+ *   사전 단어+한 글자 조사(여행+은)도 인정하되, 사전·두 단어
+ *   후보가 있으면 그쪽을 먼저 씁니다. 예: 자도으로 -> 자동으로
+ *   (자동+로 같은 조사 후보가 함께 나와도 자동으로가 이깁니다)
+ * - 원래 단어가 사전 단어 두 개나 사전 단어+조사로 나뉘면
+ *   제대로 친 말로 보고 건드리지 않습니다.
+ *   예: 수정되면, 여행은, 키보드는
  * - 같은 깊이에서 후보가 둘 이상이면 어느 쪽인지 모르므로
  *   바꾸지 않습니다.
  * 낱자가 섞인 깨진 입력은 세 번까지, 아니면 두 번까지 고칩니다.
  * 예: 갗ㅇ느갓도 -> 같은것도 (ㅊ->ㅌ, ㄴㅡ 순서, ㅏ->ㅓ)
  *     수장되며누 -> 수정되면 (ㅏ->ㅓ, 끝 ㅜ 빼기)
+ *     여행으누 -> 여행은 (끝 ㅜ 빼기, 여행+은)
  */
 private fun generalFinalCorrection(word: String, presses: List<String>): String {
     if (word.length < 2 || word in koDict) return word
+    if (isSegmentedDictWord(word) || isParticleSegmentedWord(word)) {
+        return word
+    }
     if (presses.size < 4 || presses.size > 14) return word
     val maxDepth = if (isWeird(word)) 3 else 2
     var frontier: List<List<String>> = listOf(presses)
     val seen = mutableSetOf(presses)
     val deadline = System.currentTimeMillis() + 40
+    var deadlineChecks = 0
     for (depth in 1..maxDepth) {
         // 교정 계산이 키 눌림을 먹지 않게 시간과 후보 수를 제한합니다.
         if (System.currentTimeMillis() > deadline) return word
         if (frontier.size > 3000) frontier = frontier.take(3000)
         val found = mutableSetOf<String>()
+        val foundParticle = mutableSetOf<String>()
         val next = mutableListOf<List<String>>()
         for (current in frontier) {
             val variants = mutableListOf<List<String>>()
@@ -659,22 +686,36 @@ private fun generalFinalCorrection(word: String, presses: List<String>): String 
                 variants.add(current.toMutableList().apply { add(key) })
             }
             for (variant in variants) {
+                // 단계 시작에서만 검사하면 한 단계 계산이 길어져
+                // 키 눌림이 늦어질 수 있어, 루프 안에서도 주기적으로
+                // 마감 시간을 검사합니다. 넘으면 고치지 않고 둡니다.
+                if (++deadlineChecks % 256 == 0 &&
+                    System.currentTimeMillis() > deadline
+                ) {
+                    return word
+                }
                 if (!seen.add(variant)) continue
                 next.add(variant)
                 val candidate = composePresses(variant)
                 if (candidate != word &&
                     (word.length >= 4 || variant.size > presses.size) &&
                     candidate.length >= word.length - 1 &&
-                    !isWeird(candidate) &&
-                    (candidate in koDict ||
-                        isSegmentedDictWord(candidate))
+                    !isWeird(candidate)
                 ) {
-                    found.add(candidate)
+                    if (candidate in koDict ||
+                        isSegmentedDictWord(candidate)
+                    ) {
+                        found.add(candidate)
+                    } else if (isParticleSegmentedWord(candidate)) {
+                        foundParticle.add(candidate)
+                    }
                 }
             }
         }
         if (found.size == 1) return found.first()
         if (found.size > 1) return word
+        if (foundParticle.size == 1) return foundParticle.first()
+        if (foundParticle.size > 1) return word
         frontier = next
     }
     return word
