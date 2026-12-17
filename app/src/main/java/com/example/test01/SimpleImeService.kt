@@ -919,6 +919,11 @@ class SimpleImeService : InputMethodService() {
     private fun shouldAutoCorrect(word: String, presses: List<String>): Boolean {
         if (word.any { it.code in 0x3131..0x3163 }) return true
         if (presses.any { it == "ㅔ" || it == "ㅣ" }) return true
+        // 네 글자 이상은 확정 순간의 일반 교정(수장되며누->수정되면)
+        // 까지 도달해야 합니다. 일반 교정 자체는 사전 단어 두 개로
+        // 나뉘는 유일한 후보일 때만 적용되므로, 제대로 친 단어는
+        // 바뀌지 않습니다.
+        if (word.length >= 4) return true
         for (i in 0 until presses.size - 1) {
             if (presses[i] == presses[i + 1]) return true
         }

@@ -259,7 +259,11 @@ private val koDict: Set<String> by lazy {
         "재미", "의미", "준비", "회의", "주의", "사이", "차이", "나이",
         "기기", "시기", "비행기", "전기", "인기", "보기", "쓰기", "읽기",
         "세상", "세월", "세금", "세기", "제목", "제공", "제안", "제외",
-        "이전", "이후", "이상", "이하", "이내", "이외", "이유", "이용"
+        "이전", "이후", "이상", "이하", "이내", "이외", "이유", "이용",
+        // 제대로 친 흔한 단어가 일반 교정에 걸려 바뀌지 않게
+        // 사전에 넣어 보호합니다.
+        "프로그램", "자동차", "가족", "시장", "친구", "컴퓨터",
+        "휴대폰", "음식", "바다", "마을", "학교", "것도", "되면"
     ))
     words
 }
@@ -515,6 +519,13 @@ fun correctWithPresses(
                 return candidate
             }
         }
+        // 확정 순간에만, 하드코딩 사전에 없는 비슷한 오타를
+        // 일반 로직으로 고칩니다. 예: 수장되며누 -> 수정되면,
+        // 갗ㅇ느갓도 -> 같은것도
+        if (final) {
+            val general = generalFinalCorrection(word, presses)
+            if (general != word) return general
+        }
         return word
     }
     for (i in presses.indices) {
@@ -539,6 +550,90 @@ fun correctWithPresses(
         }
     }
     return if (best != null && bestScore >= 5) best else word
+}
+
+/** 후보가 사전 단어 두 개로 나뉘는지 봅니다. 예: 같은+것도, 수정+되면 */
+private fun isSegmentedDictWord(candidate: String): Boolean {
+    for (i in 2 until candidate.length - 1) {
+        if (candidate.substring(0, i) in koDict &&
+            candidate.substring(i) in koDict
+        ) {
+            return true
+        }
+    }
+    return false
+}
+
+/**
+ * 확정 순간에만 쓰는 일반 교정입니다.
+ *
+ * 누른 키 기록에서 키 하나 빼기, 옆 키로 바꾸기, 이웃한 두 키
+ * 순서 바꾸기를 조합해 사전 단어 두 개로 나뉘는 후보를 찾습니다.
+ * 제대로 친 단어가 이상하게 바뀌지 않게 조건을 좁혔습니다.
+ * - 원래 단어가 사전에 있으면 건드리지 않습니다.
+ * - 네 글자 이상만 봅니다. 시장->시작 같은 짧은 단어 오교정 방지.
+ * - 첫 키는 바꾸지 않고, 옆 키는 열 차이 1.0까지만 봅니다.
+ *   프로그램->으로그래 같은 오교정 방지.
+ * - 후보가 사전 단어 두 개로 나뉠 때만 인정합니다.
+ *   자동차->자동, 가족->가고 같은 오교정 방지.
+ * - 같은 깊이에서 후보가 둘 이상이면 어느 쪽인지 모르므로
+ *   바꾸지 않습니다.
+ * 낱자가 섞인 깨진 입력은 세 번까지, 아니면 두 번까지 고칩니다.
+ * 예: 갗ㅇ느갓도 -> 같은것도 (ㅊ->ㅌ, ㄴㅡ 순서, ㅏ->ㅓ)
+ *     수장되며누 -> 수정되면 (ㅏ->ㅓ, 끝 ㅜ 빼기)
+ */
+private fun generalFinalCorrection(word: String, presses: List<String>): String {
+    if (word.length < 4 || word in koDict) return word
+    if (presses.size < 6 || presses.size > 14) return word
+    val maxDepth = if (isWeird(word)) 3 else 2
+    var frontier: List<List<String>> = listOf(presses)
+    val seen = mutableSetOf(presses)
+    for (depth in 1..maxDepth) {
+        val found = mutableSetOf<String>()
+        val next = mutableListOf<List<String>>()
+        for (current in frontier) {
+            for (i in 1 until current.size) {
+                val variants = mutableListOf<List<String>>()
+                // 키 하나 빼기
+                variants.add(current.toMutableList().apply { removeAt(i) })
+                // 옆 키로 바꾸기
+                val pos = keyPositions[current[i]]
+                if (pos != null) {
+                    for ((key, other) in keyPositions) {
+                        if (key == current[i]) continue
+                        if (kotlin.math.abs(pos.first - other.first) > 1 ||
+                            kotlin.math.abs(pos.second - other.second) > 1.0
+                        ) continue
+                        variants.add(current.toMutableList().apply { this[i] = key })
+                    }
+                }
+                // 이웃한 두 키 순서 바꾸기
+                if (i + 1 < current.size && current[i] != current[i + 1]) {
+                    variants.add(current.toMutableList().apply {
+                        val tmp = this[i]
+                        this[i] = this[i + 1]
+                        this[i + 1] = tmp
+                    })
+                }
+                for (variant in variants) {
+                    if (!seen.add(variant)) continue
+                    next.add(variant)
+                    val candidate = composePresses(variant)
+                    if (candidate != word &&
+                        candidate.length >= word.length - 1 &&
+                        !isWeird(candidate) &&
+                        isSegmentedDictWord(candidate)
+                    ) {
+                        found.add(candidate)
+                    }
+                }
+            }
+        }
+        if (found.size == 1) return found.first()
+        if (found.size > 1) return word
+        frontier = next
+    }
+    return word
 }
 
 }
