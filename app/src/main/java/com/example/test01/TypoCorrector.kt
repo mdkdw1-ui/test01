@@ -247,7 +247,7 @@ private val koDict: Set<String> by lazy {
         "파일", "사진", "영상", "음성", "인식", "기능", "설정", "화면",
         "버튼", "위치", "크기", "배치", "오른쪽", "왼쪽", "위쪽", "아래쪽",
         "백스페이스", "스페이스", "마침표", "한글", "영어", "기호", "숫자",
-        "같은", "것도", "해줘", "해주세요", "됐어요", "했어요", "갔어요", "왔어요", "봤어요",
+        "같은", "것도", "관련", "자동", "자동으로", "수정", "키보드", "해줘", "해주세요", "됐어요", "했어요", "갔어요", "왔어요", "봤어요",
         "먹었어요", "좋아요", "싫어요", "있어요", "없어요", "같아요", "달라요",
         // ㅔ/ㅣ 교환의 기준 단어입니다. 후보가 여기 있을 때만
         // 자동 교체하고, 원래 단어가 여기 있으면 제대로 친
@@ -584,7 +584,7 @@ private fun isSegmentedDictWord(candidate: String): Boolean {
  *     수장되며누 -> 수정되면 (ㅏ->ㅓ, 끝 ㅜ 빼기)
  */
 private fun generalFinalCorrection(word: String, presses: List<String>): String {
-    if (word.length < 4 || word in koDict) return word
+    if (word.length < 2 || word in koDict) return word
     if (presses.size < 6 || presses.size > 14) return word
     val maxDepth = if (isWeird(word)) 3 else 2
     var frontier: List<List<String>> = listOf(presses)
@@ -623,7 +623,8 @@ private fun generalFinalCorrection(word: String, presses: List<String>): String 
                     if (candidate != word &&
                         candidate.length >= word.length - 1 &&
                         !isWeird(candidate) &&
-                        isSegmentedDictWord(candidate)
+                        (candidate in koDict ||
+                            isSegmentedDictWord(candidate))
                     ) {
                         found.add(candidate)
                     }
