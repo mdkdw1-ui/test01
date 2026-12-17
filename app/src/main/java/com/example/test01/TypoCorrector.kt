@@ -606,11 +606,15 @@ private fun isSegmentedDictWord(candidate: String): Boolean {
  */
 private fun generalFinalCorrection(word: String, presses: List<String>): String {
     if (word.length < 2 || word in koDict) return word
-    if (presses.size < 6 || presses.size > 14) return word
+    if (presses.size < 4 || presses.size > 14) return word
     val maxDepth = if (isWeird(word)) 3 else 2
     var frontier: List<List<String>> = listOf(presses)
     val seen = mutableSetOf(presses)
+    val deadline = System.currentTimeMillis() + 40
     for (depth in 1..maxDepth) {
+        // 교정 계산이 키 눌림을 먹지 않게 시간과 후보 수를 제한합니다.
+        if (System.currentTimeMillis() > deadline) return word
+        if (frontier.size > 3000) frontier = frontier.take(3000)
         val found = mutableSetOf<String>()
         val next = mutableListOf<List<String>>()
         for (current in frontier) {
@@ -640,6 +644,8 @@ private fun generalFinalCorrection(word: String, presses: List<String>): String 
                 // 빠진 키 끼워 넣기: 이웃 키를 한 번 더 누른 경우와
                 // 복합모음이 되는 경우만 봅니다.
                 val insertKeys = mutableSetOf(current[i - 1], current[i])
+                // 자음 사이에 빠진 모음도 끼워 넣습니다. 예: 숮ㅇ -> 수정
+                insertKeys.addAll(listOf("ㅓ", "ㅏ", "ㅣ", "ㅡ"))
                 compoundVowelBefore[current[i]]?.let { insertKeys.addAll(it) }
                 compoundVowelAfter[current[i - 1]]?.let { insertKeys.addAll(it) }
                 for (key in insertKeys) {
