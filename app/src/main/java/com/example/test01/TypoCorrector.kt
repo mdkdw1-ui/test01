@@ -235,6 +235,19 @@ private val keyPositions: Map<String, Pair<Int, Double>> = mapOf(
 "ㅜ" to (2 to 4.5), "ㅡ" to (2 to 5.5)
 )
 
+// 빠진 키를 끼워 넣을 때 쓰는 복합모음 짝입니다.
+// 예: ㅏ 앞에 ㅗ를 넣으면 ㅘ, ㅗ 뒤에 ㅏ를 넣으면 ㅘ
+private val compoundVowelBefore: Map<String, List<String>> = mapOf(
+    "ㅏ" to listOf("ㅗ"), "ㅐ" to listOf("ㅗ"),
+    "ㅣ" to listOf("ㅗ", "ㅜ", "ㅡ"),
+    "ㅓ" to listOf("ㅜ"), "ㅔ" to listOf("ㅜ")
+)
+private val compoundVowelAfter: Map<String, List<String>> = mapOf(
+    "ㅗ" to listOf("ㅏ", "ㅐ", "ㅣ"),
+    "ㅜ" to listOf("ㅓ", "ㅔ", "ㅣ"),
+    "ㅡ" to listOf("ㅣ")
+)
+
 private val koDict: Set<String> by lazy {
     val words = mutableSetOf<String>()
     for ((_, right) in koReplacements) words.addAll(right.split(" "))
@@ -569,14 +582,22 @@ private fun isSegmentedDictWord(candidate: String): Boolean {
  * 확정 순간에만 쓰는 일반 교정입니다.
  *
  * 누른 키 기록에서 키 하나 빼기, 옆 키로 바꾸기, 이웃한 두 키
- * 순서 바꾸기를 조합해 사전 단어 두 개로 나뉘는 후보를 찾습니다.
+ * 순서 바꾸기, 빠진 키 끼워 넣기를 조합해 사전에 있는 후보를
+ * 찾습니다. 끼워 넣기는 이웃 키를 한 번 더 누른 경우와
+ * 복합모음이 되는 경우만 봅니다. 예: 자도으로 -> 자동으로
+ * (받침 ㅇ 하나가 빠짐), 건련 -> 관련 (ㅓ를 ㅏ로 바꾸고
+ * 앞에 ㅗ를 끼워 넣어 ㅘ). 끼워 넣기가 없으면 빠진 키가 있는
+ * 오타는 키 수가 모자라 후보 자체를 만들 수 없습니다.
  * 제대로 친 단어가 이상하게 바뀌지 않게 조건을 좁혔습니다.
  * - 원래 단어가 사전에 있으면 건드리지 않습니다.
- * - 네 글자 이상만 봅니다. 시장->시작 같은 짧은 단어 오교정 방지.
+ * - 두 글자 이상, 누른 키 6개 이상만 봅니다. 시장->시작 같은
+ *   짧은 단어 오교정 방지.
+ * - 세 글자 이하에서는 키를 끼워 넣은 후보만 인정합니다.
+ *   전화->전혀처럼 제대로 친 짧은 단어가 옆 키 후보로
+ *   바뀌는 것을 막습니다.
  * - 첫 키는 바꾸지 않고, 옆 키는 열 차이 1.0까지만 봅니다.
  *   프로그램->으로그래 같은 오교정 방지.
- * - 후보가 사전 단어 두 개로 나뉠 때만 인정합니다.
- *   자동차->자동, 가족->가고 같은 오교정 방지.
+ * - 후보가 사전에 있거나 사전 단어 두 개로 나뉠 때만 인정합니다.
  * - 같은 깊이에서 후보가 둘 이상이면 어느 쪽인지 모르므로
  *   바꾸지 않습니다.
  * 낱자가 섞인 깨진 입력은 세 번까지, 아니면 두 번까지 고칩니다.
@@ -593,8 +614,8 @@ private fun generalFinalCorrection(word: String, presses: List<String>): String 
         val found = mutableSetOf<String>()
         val next = mutableListOf<List<String>>()
         for (current in frontier) {
+            val variants = mutableListOf<List<String>>()
             for (i in 1 until current.size) {
-                val variants = mutableListOf<List<String>>()
                 // 키 하나 빼기
                 variants.add(current.toMutableList().apply { removeAt(i) })
                 // 옆 키로 바꾸기
@@ -616,18 +637,33 @@ private fun generalFinalCorrection(word: String, presses: List<String>): String 
                         this[i + 1] = tmp
                     })
                 }
-                for (variant in variants) {
-                    if (!seen.add(variant)) continue
-                    next.add(variant)
-                    val candidate = composePresses(variant)
-                    if (candidate != word &&
-                        candidate.length >= word.length - 1 &&
-                        !isWeird(candidate) &&
-                        (candidate in koDict ||
-                            isSegmentedDictWord(candidate))
-                    ) {
-                        found.add(candidate)
-                    }
+                // 빠진 키 끼워 넣기: 이웃 키를 한 번 더 누른 경우와
+                // 복합모음이 되는 경우만 봅니다.
+                val insertKeys = mutableSetOf(current[i - 1], current[i])
+                compoundVowelBefore[current[i]]?.let { insertKeys.addAll(it) }
+                compoundVowelAfter[current[i - 1]]?.let { insertKeys.addAll(it) }
+                for (key in insertKeys) {
+                    variants.add(current.toMutableList().apply { add(i, key) })
+                }
+            }
+            // 맨 끝에서 빠진 키도 같은 방식으로 끼워 넣습니다.
+            val endKeys = mutableSetOf(current.last())
+            compoundVowelAfter[current.last()]?.let { endKeys.addAll(it) }
+            for (key in endKeys) {
+                variants.add(current.toMutableList().apply { add(key) })
+            }
+            for (variant in variants) {
+                if (!seen.add(variant)) continue
+                next.add(variant)
+                val candidate = composePresses(variant)
+                if (candidate != word &&
+                    (word.length >= 4 || variant.size > presses.size) &&
+                    candidate.length >= word.length - 1 &&
+                    !isWeird(candidate) &&
+                    (candidate in koDict ||
+                        isSegmentedDictWord(candidate))
+                ) {
+                    found.add(candidate)
                 }
             }
         }
