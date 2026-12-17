@@ -20,8 +20,8 @@ defaultConfig {
 applicationId = "com.example.test01"
 minSdk = 24
 targetSdk = 34
-versionCode = 176
-versionName = "1.76"
+versionCode = 177
+versionName = "1.77"
 }
 
 signingConfigs {

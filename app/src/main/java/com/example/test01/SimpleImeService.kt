@@ -890,8 +890,14 @@ class SimpleImeService : InputMethodService() {
 
     // 단모음·단자음 오타와 쌍자음만 묻지 않고 고치고,
     // 맞춤법 오타는 추천 줄에서 골라야 바꿉니다.
+    // ㅔ·ㅣ가 든 단어도 자동 경로를 타야 합니다. 이게 없으면
+    // 이지(→이제)처럼 낱자도 쌍자음도 없는 ㅔ/ㅣ 오타는
+    // correctWithPresses의 ㅔ↔ㅣ 교환까지 도달하지 못합니다.
+    // 교환 자체는 사전에 있는 후보일 때만 적용되므로,
+    // 제대로 친 단어는 사전에 있으면 그대로 둡니다.
     private fun shouldAutoCorrect(word: String, presses: List<String>): Boolean {
         if (word.any { it.code in 0x3131..0x3163 }) return true
+        if (presses.any { it == "ㅔ" || it == "ㅣ" }) return true
         for (i in 0 until presses.size - 1) {
             if (presses[i] == presses[i + 1]) return true
         }
@@ -1080,14 +1086,20 @@ class SimpleImeService : InputMethodService() {
         val apiKey = prefs.getString("api_key", "") ?: ""
         val model = prefs.getString("model", "") ?: ""
         if (aiEnabled() && !isSensitiveField() && word.none { it.isDigit() } && endpoint.isNotBlank() && apiKey.isNotBlank()) {
-            ic.commitText("$word ", 1)
+            // 기기 내 자동 교정(ㅔ/ㅣ 교환 등)을 먼저 적용합니다.
+            // AI가 같은 단어를 돌려주면 폴백이 실행되지 않아
+            // 로컬 교정이 통째로 빠지기 때문입니다.
+            val local = if (shouldAutoCorrect(word, presses)) {
+                TypoCorrector.correctWithPresses(
+                    word, presses, autoOnly = true, final = true
+                )
+            } else word
+            ic.commitText("$local ", 1)
             mainHandler.post { refreshSuggestions() }
             thread {
-                val corrected = AiCorrector.correct(word, endpoint, apiKey, model)
-                    ?: TypoCorrector.correctWithPresses(
-                        word, presses, autoOnly = true, final = true
-                    )
-                if (corrected != word) {
+                val corrected = AiCorrector.correct(local, endpoint, apiKey, model)
+                    ?: local
+                if (corrected != local) {
                     mainHandler.post {
                         val conn = currentInputConnection ?: return@post
                         // AI 응답이 늦게 오면 그 사이 다음 단어를
@@ -1095,10 +1107,10 @@ class SimpleImeService : InputMethodService() {
                         // 원래 단어+스페이스일 때만 교체하고,
                         // 아니면 새로 친 글자를 지우지 않게 건너뜁니다.
                         val beforeCursor = conn
-                            .getTextBeforeCursor(word.length + 1, 0)
+                            .getTextBeforeCursor(local.length + 1, 0)
                             ?.toString()
-                        if (beforeCursor == "$word ") {
-                            conn.deleteSurroundingText(word.length + 1, 0)
+                        if (beforeCursor == "$local ") {
+                            conn.deleteSurroundingText(local.length + 1, 0)
                             conn.commitText("$corrected ", 1)
                             refreshSuggestions()
                         }
