@@ -453,9 +453,25 @@ fun correctWithPresses(
     // 옆 키 후보는 맞춤법 교정에 가까우므로, 자동 경로에서는
     // 단자모처럼 이상한 글자가 사라지는 경우에만 씁니다.
     if (autoOnly) {
-        // 제대로 친 단어가 이상하게 바뀌지 않도록, 자동 경로는
-        // 사전에 있는 쌍자음 후보만 적용하고 옆 키 추정은 하지 않습니다.
-        return if (best != null && best in koDict) best else word
+        if (best != null && best in koDict) return best
+        // ㅔ와 ㅣ는 위아래로 붙어 있어 자주 헷갈립니다. 이 한 쌍만
+        // 자동 경로에서 허용하되, 바꾼 단어가 사전에 있을 때만 적용합니다.
+        for (i in presses.indices) {
+            val swap = when (presses[i]) {
+                "ㅔ" -> "ㅣ"
+                "ㅣ" -> "ㅔ"
+                else -> continue
+            }
+            val candidatePresses = presses.toMutableList()
+            candidatePresses[i] = swap
+            val candidate = composePresses(candidatePresses)
+            if (candidate != word && candidate in koDict &&
+                !isWeird(candidate)
+            ) {
+                return candidate
+            }
+        }
+        return word
     }
     for (i in presses.indices) {
         val pos = keyPositions[presses[i]] ?: continue
