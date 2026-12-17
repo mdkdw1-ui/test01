@@ -599,6 +599,18 @@ class SimpleImeService : InputMethodService() {
         backspaceRepeating = false
         clipboardMode = false
         punctuationMode = false
+        shiftOn = false
+        // 숫자·전화·날짜·이메일 입력창은 영문/숫자 쪽으로 시작합니다.
+        val cls = (info?.inputType ?: 0) and android.text.InputType.TYPE_MASK_CLASS
+        val variation = (info?.inputType ?: 0) and android.text.InputType.TYPE_MASK_VARIATION
+        if (cls == android.text.InputType.TYPE_CLASS_NUMBER ||
+            cls == android.text.InputType.TYPE_CLASS_PHONE ||
+            cls == android.text.InputType.TYPE_CLASS_DATETIME ||
+            variation == android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS ||
+            variation == android.text.InputType.TYPE_TEXT_VARIATION_URI
+        ) {
+            korean = false
+        }
         setInputView(onCreateInputView())
     }
 
