@@ -277,7 +277,8 @@ private val koDict: Set<String> by lazy {
         // 제대로 친 흔한 단어가 일반 교정에 걸려 바뀌지 않게
         // 사전에 넣어 보호합니다.
         "프로그램", "자동차", "가족", "시장", "친구", "컴퓨터",
-        "휴대폰", "음식", "바다", "마을", "학교", "것도", "되면"
+        "휴대폰", "음식", "바다", "마을", "학교", "것도", "되면",
+        "시계", "지게", "점심", "인천", "배달", "소리", "친구들"
     ))
     words
 }
@@ -631,9 +632,15 @@ private fun generalFinalCorrection(word: String, presses: List<String>): String 
     if (isSegmentedDictWord(word) || isParticleSegmentedWord(word)) {
         return word
     }
+    // 사전 단어 뒤에 한 글자가 붙은 말(회의+실, 비행기+표)은
+    // 제대로 친 말로 보고 건드리지 않습니다.
+    if (word.length >= 3) {
+        val stem = word.dropLast(1)
+        if (stem in koDict || isSegmentedDictWord(stem)) return word
+    }
     if (presses.size < 4 || presses.size > 14) return word
     val maxDepth = if (isWeird(word)) 3 else 2
-    var frontier: List<List<String>> = listOf(presses)
+    var frontier: List<Pair<List<String>, Int>> = listOf(presses to 0)
     val seen = mutableSetOf(presses)
     val deadline = System.currentTimeMillis() + 40
     var deadlineChecks = 0
@@ -643,12 +650,12 @@ private fun generalFinalCorrection(word: String, presses: List<String>): String 
         if (frontier.size > 3000) frontier = frontier.take(3000)
         val found = mutableSetOf<String>()
         val foundParticle = mutableSetOf<String>()
-        val next = mutableListOf<List<String>>()
-        for (current in frontier) {
-            val variants = mutableListOf<List<String>>()
+        val next = mutableListOf<Pair<List<String>, Int>>()
+        for ((current, insertsUsed) in frontier) {
+            val variants = mutableListOf<Pair<List<String>, Int>>()
             for (i in 1 until current.size) {
                 // 키 하나 빼기
-                variants.add(current.toMutableList().apply { removeAt(i) })
+                variants.add(current.toMutableList().apply { removeAt(i) } to insertsUsed)
                 // 옆 키로 바꾸기
                 val pos = keyPositions[current[i]]
                 if (pos != null) {
@@ -657,7 +664,7 @@ private fun generalFinalCorrection(word: String, presses: List<String>): String 
                         if (kotlin.math.abs(pos.first - other.first) > 1 ||
                             kotlin.math.abs(pos.second - other.second) > 1.0
                         ) continue
-                        variants.add(current.toMutableList().apply { this[i] = key })
+                        variants.add(current.toMutableList().apply { this[i] = key } to insertsUsed)
                     }
                 }
                 // 이웃한 두 키 순서 바꾸기
@@ -666,7 +673,7 @@ private fun generalFinalCorrection(word: String, presses: List<String>): String 
                         val tmp = this[i]
                         this[i] = this[i + 1]
                         this[i + 1] = tmp
-                    })
+                    } to insertsUsed)
                 }
                 // 빠진 키 끼워 넣기: 이웃 키를 한 번 더 누른 경우와
                 // 복합모음이 되는 경우만 봅니다.
@@ -675,17 +682,25 @@ private fun generalFinalCorrection(word: String, presses: List<String>): String 
                 insertKeys.addAll(listOf("ㅓ", "ㅏ", "ㅣ", "ㅡ"))
                 compoundVowelBefore[current[i]]?.let { insertKeys.addAll(it) }
                 compoundVowelAfter[current[i - 1]]?.let { insertKeys.addAll(it) }
-                for (key in insertKeys) {
-                    variants.add(current.toMutableList().apply { add(i, key) })
+                if (insertsUsed == 0) {
+                    for (key in insertKeys) {
+                        variants.add(
+                            current.toMutableList().apply { add(i, key) } to 1
+                        )
+                    }
                 }
             }
             // 맨 끝에서 빠진 키도 같은 방식으로 끼워 넣습니다.
             val endKeys = mutableSetOf(current.last())
             compoundVowelAfter[current.last()]?.let { endKeys.addAll(it) }
-            for (key in endKeys) {
-                variants.add(current.toMutableList().apply { add(key) })
+            if (insertsUsed == 0) {
+                for (key in endKeys) {
+                    variants.add(
+                        current.toMutableList().apply { add(key) } to 1
+                    )
+                }
             }
-            for (variant in variants) {
+            for ((variant, variantInserts) in variants) {
                 // 단계 시작에서만 검사하면 한 단계 계산이 길어져
                 // 키 눌림이 늦어질 수 있어, 루프 안에서도 주기적으로
                 // 마감 시간을 검사합니다. 넘으면 고치지 않고 둡니다.
@@ -695,7 +710,7 @@ private fun generalFinalCorrection(word: String, presses: List<String>): String 
                     return word
                 }
                 if (!seen.add(variant)) continue
-                next.add(variant)
+                next.add(variant to variantInserts)
                 val candidate = composePresses(variant)
                 if (candidate != word &&
                     (word.length >= 4 || variant.size > presses.size) &&

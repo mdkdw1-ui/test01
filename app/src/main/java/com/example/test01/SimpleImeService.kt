@@ -492,8 +492,9 @@ class SimpleImeService : InputMethodService() {
                     showKeyPreview(key, btn)
                     longPressed = false
                     val runnable = Runnable {
-                        longPressed = true
-                        btn.performLongClick()
+                        // 롱클릭 리스너가 없는 키는 길게 눌러도
+                        // 뗄 때 입력되게 합니다(키 먹힘 방지).
+                        longPressed = btn.performLongClick()
                     }
                     longPressRunnable = runnable
                     mainHandler.postDelayed(runnable, 450)
@@ -1188,9 +1189,9 @@ class SimpleImeService : InputMethodService() {
                     }
                 }
             }
-        } else {
+        } else if (!isSensitiveField()) {
             val corrected = before.split(" ").joinToString(" ") {
-                TypoCorrector.correct(it)
+                TypoCorrector.correct(it, fuzzyEnglish = false)
             }
             if (corrected != before) {
                 ic.deleteSurroundingText(before.length, 0)
