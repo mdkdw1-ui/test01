@@ -707,8 +707,10 @@ class SimpleImeService : InputMethodService() {
         // 글자 칠 곳을 두 번 누르면 붙여넣기 패널을 띄웁니다.
         // 타이핑 직후의 커서 이동은 탭으로 세지 않습니다.
         val now = System.currentTimeMillis()
+        // 예상치 못하게 뜨지 않도록, 더블클릭으로 단어가 선택된
+        // 경우에만 붙여넣기 패널을 띄웁니다.
         if (composing.isEmpty() && !clipboardMode &&
-            now - lastKeyAt > 600
+            now - lastKeyAt > 600 && newSelEnd > newSelStart
         ) {
             if (now - lastTapAt < 700 &&
                 kotlin.math.abs(newSelStart - lastTapPos) <= 10
@@ -1470,9 +1472,10 @@ class SimpleImeService : InputMethodService() {
                     }
                     setOnClickListener {
                         vibrate()
-                        // 붙여넣은 뒤에도 패널을 열어 둬서 같은 항목을
-                        // 여러 번 붙여넣을 수 있게 합니다.
                         currentInputConnection?.commitText(item, 1)
+                        // 붙여넣으면 키보드로 돌아옵니다.
+                        clipboardMode = false
+                        setInputView(onCreateInputView())
                         val clipboard = getSystemService(
                             Context.CLIPBOARD_SERVICE
                         ) as ClipboardManager
