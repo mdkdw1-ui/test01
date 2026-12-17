@@ -43,12 +43,15 @@ class HangulComposerTest {
     }
 
     @Test
-    fun nonStandardRepeatedVowelsDoNotMutate() {
-        // 예전에는 ㅜ+ㅜ가 ㅠ, ㅏ+ㅏ가 ㅑ, ㅏ+ㅣ가 ㅐ로 바뀌었습니다.
-        assertEquals("ㅜㅜ", type("ㅜ", "ㅜ"))
-        assertEquals("ㅠㅠ", type("ㅠ", "ㅠ"))
-        assertEquals("가ㅏ", type("ㄱ", "ㅏ", "ㅏ"))
-        assertEquals("거ㅓ", type("ㄱ", "ㅓ", "ㅓ"))
+    fun doubleSingleVowelMakesDoubleVowel() {
+        // 단모음만 두고 두 번 눌러 ㅑㅕㅛㅠ를 만듭니다.
+        // 우ㅜ·아ㅏ 같은 오타가 아니라 유·야가 나와야 합니다.
+        assertEquals("ㅠ", type("ㅜ", "ㅜ"))
+        assertEquals("유", type("ㅇ", "ㅜ", "ㅜ"))
+        assertEquals("야", type("ㅇ", "ㅏ", "ㅏ"))
+        assertEquals("갸", type("ㄱ", "ㅏ", "ㅏ"))
+        assertEquals("겨", type("ㄱ", "ㅓ", "ㅓ"))
+        // ㅏ+ㅣ처럼 이중모음이 아닌 조합은 그대로 둡니다.
         assertEquals("가ㅣ", type("ㄱ", "ㅏ", "ㅣ"))
     }
 

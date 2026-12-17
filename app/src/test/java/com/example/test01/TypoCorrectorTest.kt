@@ -55,6 +55,48 @@ class TypoCorrectorTest {
     }
 
     @Test
+    fun doubleConsonantReinterpretedOnlyWhenDictWord() {
+        // 같은 자음 두 번은 받침+초성으로도 읽힙니다. 하꾜 -> 학교
+        assertEquals(
+            "학교",
+            TypoCorrector.correctWithPresses(
+                "하꾜", listOf("ㅎ", "ㅏ", "ㄱ", "ㄱ", "ㅛ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "닫다",
+            TypoCorrector.correctWithPresses(
+                "다따", listOf("ㄷ", "ㅏ", "ㄷ", "ㄷ", "ㅏ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "밖에",
+            TypoCorrector.correctWithPresses(
+                "바께", listOf("ㅂ", "ㅏ", "ㄱ", "ㄱ", "ㅔ"),
+                autoOnly = true, final = true
+            )
+        )
+        // 다른 해석이 사전에 없으면 쌍자음 그대로 둡니다.
+        assertEquals(
+            "오타때",
+            TypoCorrector.correctWithPresses(
+                "오타때", listOf("ㅇ", "ㅗ", "ㅌ", "ㅏ", "ㄷ", "ㄷ", "ㅐ"),
+                autoOnly = true, final = true
+            )
+        )
+        // 시프트로 친 쌍자음은 의도한 입력이라 건드리지 않습니다.
+        assertEquals(
+            "하꾜",
+            TypoCorrector.correctWithPresses(
+                "하꾜", listOf("ㅎ", "ㅏ", "ㄲ", "ㅛ"),
+                autoOnly = true, final = true
+            )
+        )
+    }
+
+    @Test
     fun accidentalPunctContext() {
         assertTrue(TypoCorrector.isAccidentalPunctContext("에?"))
         assertTrue(TypoCorrector.isAccidentalPunctContext("다."))

@@ -278,7 +278,8 @@ private val koDict: Set<String> by lazy {
         // 사전에 넣어 보호합니다.
         "프로그램", "자동차", "가족", "시장", "친구", "컴퓨터",
         "휴대폰", "음식", "바다", "마을", "학교", "것도", "되면",
-        "시계", "지게", "점심", "인천", "배달", "소리", "친구들"
+        "시계", "지게", "점심", "인천", "배달", "소리", "친구들",
+        "국가", "축구", "닫다", "밖에"
     ))
     words
 }
@@ -534,6 +535,12 @@ fun correctWithPresses(
                 return candidate
             }
         }
+        // 확정 순간에만, 같은 자음을 두 번 누른 입력을 다른
+        // 해석으로 다시 봅니다. 예: 하꾜(ㅎㅏㄱㄱㅛ) -> 학교
+        if (final) {
+            val reinterpreted = reinterpretDoubleConsonant(word, presses)
+            if (reinterpreted != word) return reinterpreted
+        }
         // 확정 순간에만, 하드코딩 사전에 없는 비슷한 오타를
         // 일반 로직으로 고칩니다. 예: 수장되며누 -> 수정되면,
         // 갗ㅇ느갓도 -> 같은것도
@@ -592,6 +599,71 @@ private fun isParticleSegmentedWord(candidate: String): Boolean {
     if (candidate.takeLast(1) !in particles) return false
     val stem = candidate.dropLast(1)
     return stem in koDict || isSegmentedDictWord(stem)
+}
+
+/**
+ * 같은 자음을 두 번 누른 입력의 다른 해석을 봅니다.
+ *
+ * 조합기는 받침 뒤 같은 자음을 쌍자음 초성으로 넘겨서
+ * 학교(ㅎㅏㄱㄱㅛ)를 하꾜로, 닫다를 다따로 만듭니다.
+ * 같은 키 기록은 받침+초성(학+교)으로도, 쌍받침+ㅇ초성
+ * (밖+에, 있+어)으로도 읽힐 수 있습니다. 원래 단어가
+ * 사전에 없고 다른 해석이 사전(또는 사전+조사)에 있을
+ * 때만 그 해석으로 바꿉니다. 시프트로 친 쌍자음은 의도한
+ * 입력이라 기록에 같은 단자음 두 번이 없으면 건드리지
+ * 않습니다. 예: 오타때(ㄷㄷ)는 오탇대가 사전에 없어 그대로.
+ */
+private fun reinterpretDoubleConsonant(
+    word: String,
+    presses: List<String>
+): String {
+    val doubleMap = mapOf(
+        "ㄱ" to "ㄲ", "ㄷ" to "ㄸ", "ㅂ" to "ㅃ", "ㅅ" to "ㅆ", "ㅈ" to "ㅉ"
+    )
+    val hasDoublePress = (0 until presses.size - 1).any { i ->
+        presses[i] == presses[i + 1] && doubleMap.containsKey(presses[i])
+    }
+    if (!hasDoublePress) return word
+    if (word in koDict || isSegmentedDictWord(word) ||
+        isParticleSegmentedWord(word)
+    ) {
+        return word
+    }
+    val singleOf = doubleMap.entries.associate { (k, v) -> v to k }
+    val found = mutableSetOf<String>()
+    for (i in 0 until word.length - 1) {
+        val first = HangulComposer.decompose(word[i]) ?: continue
+        val second = HangulComposer.decompose(word[i + 1]) ?: continue
+        if (first.third.isNotEmpty()) continue
+        val single = singleOf[second.first] ?: continue
+        val candidates = mutableListOf(
+            // 받침 + 단자음 초성: 하꾜 -> 학교, 다따 -> 닫다
+            word.substring(0, i) +
+                HangulComposer.compose(first.first, first.second, single) +
+                HangulComposer.compose(single, second.second, second.third) +
+                word.substring(i + 2)
+        )
+        if (second.first == "ㄲ" || second.first == "ㅆ") {
+            // 쌍받침 + ㅇ 초성: 바께 -> 밖에, 이써 -> 있어
+            candidates.add(
+                word.substring(0, i) +
+                    HangulComposer.compose(
+                        first.first, first.second, second.first
+                    ) +
+                    HangulComposer.compose("ㅇ", second.second, second.third) +
+                    word.substring(i + 2)
+            )
+        }
+        for (candidate in candidates) {
+            if (candidate != word &&
+                (candidate in koDict || isSegmentedDictWord(candidate) ||
+                    isParticleSegmentedWord(candidate))
+            ) {
+                found.add(candidate)
+            }
+        }
+    }
+    return if (found.size == 1) found.first() else word
 }
 
 /**
