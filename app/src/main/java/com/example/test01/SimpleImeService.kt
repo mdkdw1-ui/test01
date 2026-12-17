@@ -710,8 +710,8 @@ class SimpleImeService : InputMethodService() {
         if (composing.isEmpty() && !clipboardMode &&
             now - lastKeyAt > 600
         ) {
-            if (now - lastTapAt < 500 &&
-                kotlin.math.abs(newSelStart - lastTapPos) <= 2
+            if (now - lastTapAt < 700 &&
+                kotlin.math.abs(newSelStart - lastTapPos) <= 10
             ) {
                 lastTapAt = 0L
                 clipboardMode = true
