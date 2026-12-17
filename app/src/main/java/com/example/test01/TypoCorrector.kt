@@ -246,7 +246,7 @@ private val koDict: Set<String> by lazy {
         "파일", "사진", "영상", "음성", "인식", "기능", "설정", "화면",
         "버튼", "위치", "크기", "배치", "오른쪽", "왼쪽", "위쪽", "아래쪽",
         "백스페이스", "스페이스", "마침표", "한글", "영어", "기호", "숫자",
-        "해줘", "해주세요", "됐어요", "했어요", "갔어요", "왔어요", "봤어요",
+        "같은", "것도", "해줘", "해주세요", "됐어요", "했어요", "갔어요", "왔어요", "봤어요",
         "먹었어요", "좋아요", "싫어요", "있어요", "없어요", "같아요", "달라요",
         // ㅔ/ㅣ 교환의 기준 단어입니다. 후보가 여기 있을 때만
         // 자동 교체하고, 원래 단어가 여기 있으면 제대로 친
@@ -435,6 +435,38 @@ fun correctWithPresses(
         ) {
             val trimmed = normalized.dropLast(1)
             if (trimmed.isNotEmpty() && !isWeird(trimmed)) return trimmed
+        }
+        // 하드코딩 사전에 없는 비슷한 오타도 같은 방식으로 고칩니다.
+        // 깨진 입력에서 키 하나를 빼거나 옆 키로 바꿔 사전 단어가
+        // 되면 그 후보를 씁니다. 제대로 친 단어는 이 경로에 오지
+        // 않으므로 이상하게 바뀔 일이 없습니다.
+        if (presses.size >= 2) {
+            for (i in presses.indices) {
+                val removed = presses.toMutableList().apply { removeAt(i) }
+                val candidate = composePresses(removed)
+                if (candidate != word && candidate in koDict &&
+                    !isWeird(candidate)
+                ) {
+                    return candidate
+                }
+            }
+            for (i in presses.indices) {
+                val pos = keyPositions[presses[i]] ?: continue
+                for ((key, other) in keyPositions) {
+                    if (key == presses[i]) continue
+                    if (kotlin.math.abs(pos.first - other.first) > 1 ||
+                        kotlin.math.abs(pos.second - other.second) > 1.5
+                    ) continue
+                    val swapped = presses.toMutableList()
+                    swapped[i] = key
+                    val candidate = composePresses(swapped)
+                    if (candidate != word && candidate in koDict &&
+                        !isWeird(candidate)
+                    ) {
+                        return candidate
+                    }
+                }
+            }
         }
     }
     if (presses.size < 2 || word in koDict) return word
