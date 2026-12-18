@@ -279,7 +279,7 @@ private val koDict: Set<String> by lazy {
         "프로그램", "자동차", "가족", "시장", "친구", "컴퓨터",
         "휴대폰", "음식", "바다", "마을", "학교", "것도", "되면",
         "시계", "지게", "점심", "인천", "배달", "소리", "친구들",
-        "국가", "축구", "닫다", "밖에"
+        "국가", "축구", "닫다", "밖에", "연결", "명령"
     ))
     words
 }
@@ -447,14 +447,21 @@ fun correctWithPresses(
             if (word == wrong && !isWeird(right)) return right
         }
         // 확정 순간에만, 합쳐지지 못하고 끝에 홀로 남은 낱자
-        // 하나를 떼어 냅니다. 예: ㅇㅕㄴ결ㅇ -> 연결ㅇ -> 연결
+        // 하나를 떼어 냅니다. 예: 연결ㅇ -> 연결
         // 입력 중에는 연결ㅇ 뒤에 ㅣ가 붙어 연결이가 될 수 있어
         // 건드리지 않고, ㅋㅋ 같은 낱자만 있는 입력도 그대로 둡니다.
-        if (final && normalized.length >= 2 &&
-            normalized.last().code in 0x3131..0x3163
-        ) {
-            val trimmed = normalized.dropLast(1)
-            if (trimmed.isNotEmpty() && !isWeird(trimmed)) return trimmed
+        // 다만 떼어 낸 말이 사전에 없을 때 먼저 잘라 버리면
+        // 슺ㅇ -> 슺, 숮ㅇ -> 숮처럼 돼서 수정 같은 일반 교정
+        // 후보까지 도달하지 못합니다. 사전에 있는 말일 때만
+        // 바로 자르고, 아니면 자르기를 일반 교정 뒤로 미룹니다.
+        if (final) {
+            val trimmed = trailingJamoTrimmed(normalized)
+            if (trimmed != null &&
+                (trimmed in koDict || isSegmentedDictWord(trimmed) ||
+                    isParticleSegmentedWord(trimmed))
+            ) {
+                return trimmed
+            }
         }
         // 하드코딩 사전에 없는 비슷한 오타도 같은 방식으로 고칩니다.
         // 깨진 입력에서 키 하나를 빼거나 옆 키로 바꿔 사전 단어가
@@ -547,6 +554,9 @@ fun correctWithPresses(
         if (final) {
             val general = generalFinalCorrection(word, presses)
             if (general != word) return general
+            // 일반 교정 후보가 없을 때만 끝 낱자를 떼어 냅니다.
+            // 예: 사전에 없는 말 뒤에 낱자가 붙은 경우
+            trailingJamoTrimmed(normalizeJamo(word))?.let { return it }
         }
         return word
     }
@@ -572,6 +582,14 @@ fun correctWithPresses(
         }
     }
     return if (best != null && bestScore >= 5) best else word
+}
+
+/** 끝에 홀로 남은 낱자 하나를 떼어 낸 말입니다. 없으면 null입니다. */
+private fun trailingJamoTrimmed(word: String): String? {
+    if (word.length < 2) return null
+    if (word.last().code !in 0x3131..0x3163) return null
+    val trimmed = word.dropLast(1)
+    return if (trimmed.isNotEmpty() && !isWeird(trimmed)) trimmed else null
 }
 
 /** 후보가 사전 단어 두 개로 나뉘는지 봅니다. 예: 같은+것도, 수정+되면 */
