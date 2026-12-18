@@ -626,10 +626,19 @@ fun correctWithPresses(
         // 후보마다 일반 교정을 바로 돌리면 앞 후보가 40ms를 다
         // 써서 정답 후보까지 도달하지 못합니다. 사전 단어와 겹치는
         // 부분이 긴 후보부터 봅니다(수정학인은 수정이 사전에 있음).
+        // 두 글자 말은 원래 좁힌 쌍(ㅔ↔ㅣ, ㅡ↔ㅜ)만 자동
+        // 교환합니다. ㅏ↔ㅓ까지 허용하면 제대로 친 수장이
+        // 수정으로 바뀝니다. 넓힌 쌍은 세 글자 이상에서만 봅니다.
+        val narrowVowelSwap = setOf(
+            "ㅔ" to "ㅣ", "ㅣ" to "ㅔ", "ㅡ" to "ㅜ", "ㅜ" to "ㅡ"
+        )
         val chainedCandidates =
             mutableListOf<Triple<Int, String, List<String>>>()
         for (i in presses.indices) {
           for (swap in adjacentVowelSwap[presses[i]].orEmpty()) {
+            if (word.length < 3 &&
+                (presses[i] to swap) !in narrowVowelSwap
+            ) continue
             val candidatePresses = presses.toMutableList()
             candidatePresses[i] = swap
             val candidate = composePresses(candidatePresses)
@@ -679,8 +688,14 @@ fun correctWithPresses(
             val twoSwapFound = mutableSetOf<String>()
             for (i in presses.indices) {
                 for (swapI in adjacentVowelSwap[presses[i]].orEmpty()) {
+                    if (word.length < 3 &&
+                        (presses[i] to swapI) !in narrowVowelSwap
+                    ) continue
                     for (j in i + 1 until presses.size) {
                         for (swapJ in adjacentVowelSwap[presses[j]].orEmpty()) {
+                            if (word.length < 3 &&
+                                (presses[j] to swapJ) !in narrowVowelSwap
+                            ) continue
                             val candidatePresses = presses.toMutableList()
                             candidatePresses[i] = swapI
                             candidatePresses[j] = swapJ
@@ -701,7 +716,9 @@ fun correctWithPresses(
         // 확정 순간에만, 옆 모음을 여러 번 헷갈리고 낱자가
         // 섞인 입력을 봅니다. 예: 사바허ㅏㄱ인에서 -> 서버확인에서
         if (final) {
-            val vowelStray = adjacentVowelStrayCorrection(word, presses)
+            val vowelStray = adjacentVowelStrayCorrection(
+                word, presses, deadline
+            )
             if (vowelStray != word) return vowelStray
         }
         // 확정 순간에만, 같은 자음을 두 번 누른 입력을 다른
@@ -847,7 +864,8 @@ private fun isParticleSegmentedWord(candidate: String): Boolean {
  */
 private fun adjacentVowelStrayCorrection(
     word: String,
-    presses: List<String>
+    presses: List<String>,
+    deadline: Long = System.currentTimeMillis() + 40
 ): String {
     if (!isWeird(word) || word.length < 4) return word
     if (presses.size < 6 || presses.size > 16) return word
@@ -857,12 +875,18 @@ private fun adjacentVowelStrayCorrection(
         "ㅡ" to "ㅜ", "ㅜ" to "ㅡ"
     )
     val swappable = presses.indices.filter { swap.containsKey(presses[it]) }
-    if (swappable.isEmpty() || swappable.size > 6) return word
+    if (swappable.isEmpty() || swappable.size > 12) return word
     val found = mutableSetOf<String>()
-    // 교환할 위치의 모든 조합(최대 2^6=64가지), 키 하나 빼기
-    // (안 빼는 경우 포함), 복합모음 첫 키(ㅘ의 ㅗ, ㅝ의 ㅜ)
-    // 끼워 넣기만 봅니다. 학인 -> 확인처럼 ㅗ가 빠진 경우입니다.
+    // 교환은 세 번까지만 봅니다. 조사(에서)까지 붙으면 바꿀 수
+    // 있는 모음이 7개가 되는데, 전부 조합하면 후보가 폭발하고
+    // 예전 상한(6개)에 걸려 사바허ㅏㄱ인에서를 고치지 못했습니다.
+    // 키 하나 빼기(안 빼는 경우 포함), 복합모음 첫 키(ㅘ의 ㅗ,
+    // ㅝ의 ㅜ) 끼워 넣기만 봅니다. 학인 -> 확인처럼 ㅗ가 빠진 경우입니다.
     for (mask in 0 until (1 shl swappable.size)) {
+        if (Integer.bitCount(mask) > 3) continue
+        if (mask % 64 == 0 && System.currentTimeMillis() > deadline) {
+            return word
+        }
         val swapped = presses.toMutableList()
         for ((bit, index) in swappable.withIndex()) {
             if (mask and (1 shl bit) != 0) {
