@@ -290,7 +290,12 @@ private val koDict: Set<String> by lazy {
         // ㅍ롬ㅍ트 -> 프롬프트, 배끄란드로 -> 백그라운드로)를
         // 인정하고, 제대로 친 말도 바뀌지 않게 보호됩니다.
         "근데", "상태", "백그라운드", "프롬프트", "공간", "소스",
-        "코드", "토큰", "라디오", "새벽", "안나옴", "것"
+        "코드", "토큰", "라디오", "새벽", "안나옴", "것",
+        // 자주 쓰는 말입니다. 사전에 있어야 거바말고 -> 서버말고,
+        // 게이맸는데 -> 게임했는데, 아노이게 -> 안보이게,
+        // 하즈고 -> 하자고, 븐서구기록 -> 분석기록,
+        // 그븐 -> 구분 후보를 인정합니다.
+        "말고", "했는데", "안보이게", "하자고", "분석", "기록", "구분"
     ))
     words
 }
@@ -548,17 +553,23 @@ fun correctWithPresses(
         // 예: 이지 -> 이제, 스정 -> 수정, 키보두 -> 키보드
         // 원래 단어가 사전에 있으면 위에서 이미 돌아가므로,
         // 제대로 친 사전 단어는 이 교환에 걸리지 않습니다.
+        // ㅗ와 ㅡ는 같은 열, ㅏ와 ㅡ는 대각선으로 붙어 있어
+        // 헷갈립니다. 예: 토콘을 -> 토큰을, 하즈고 -> 하자고
         val adjacentVowelSwap = mapOf(
-            "ㅔ" to "ㅣ", "ㅣ" to "ㅔ", "ㅡ" to "ㅜ", "ㅜ" to "ㅡ",
-            "ㅏ" to "ㅓ", "ㅓ" to "ㅏ"
+            "ㅔ" to listOf("ㅣ"), "ㅣ" to listOf("ㅔ"),
+            "ㅡ" to listOf("ㅜ", "ㅏ", "ㅗ"), "ㅜ" to listOf("ㅡ"),
+            "ㅏ" to listOf("ㅓ", "ㅡ"), "ㅓ" to listOf("ㅏ"),
+            "ㅗ" to listOf("ㅡ")
         )
         for (i in presses.indices) {
-            val swap = adjacentVowelSwap[presses[i]] ?: continue
+          for (swap in adjacentVowelSwap[presses[i]].orEmpty()) {
             val candidatePresses = presses.toMutableList()
             candidatePresses[i] = swap
             val candidate = composePresses(candidatePresses)
             if (candidate == word || isWeird(candidate)) continue
-            if (candidate in koDict || isSegmentedDictWord(candidate)) {
+            if (candidate in koDict || isSegmentedDictWord(candidate) ||
+                isParticleSegmentedWord(candidate)
+            ) {
                 return candidate
             }
             // 붙여 친 두 단어에 오타가 하나씩 있는 경우입니다.
@@ -580,6 +591,33 @@ fun correctWithPresses(
                     return chained
                 }
             }
+          }
+        }
+        // 짧은 말은 옆 모음을 두 번 헷갈릴 수 있습니다.
+        // 예: 그븐 -> 구분 (ㅡ를 ㅜ로 두 번). 후보가 하나로
+        // 좁혀질 때만 바꾸고, 긴 말은 후보가 많아져 보지 않습니다.
+        if (word.length <= 3) {
+            val twoSwapFound = mutableSetOf<String>()
+            for (i in presses.indices) {
+                for (swapI in adjacentVowelSwap[presses[i]].orEmpty()) {
+                    for (j in i + 1 until presses.size) {
+                        for (swapJ in adjacentVowelSwap[presses[j]].orEmpty()) {
+                            val candidatePresses = presses.toMutableList()
+                            candidatePresses[i] = swapI
+                            candidatePresses[j] = swapJ
+                            val candidate = composePresses(candidatePresses)
+                            if (candidate != word && !isWeird(candidate) &&
+                                (candidate in koDict ||
+                                    isSegmentedDictWord(candidate) ||
+                                    isParticleSegmentedWord(candidate))
+                            ) {
+                                twoSwapFound.add(candidate)
+                            }
+                        }
+                    }
+                }
+            }
+            if (twoSwapFound.size == 1) return twoSwapFound.first()
         }
         // 확정 순간에만, 옆 모음을 여러 번 헷갈리고 낱자가
         // 섞인 입력을 봅니다. 예: 사바허ㅏㄱ인에서 -> 서버확인에서
@@ -868,10 +906,31 @@ private fun generalFinalCorrection(word: String, presses: List<String>): String 
         if (System.currentTimeMillis() > deadline) return word
         if (frontier.size > 3000) frontier = frontier.take(3000)
         val found = mutableSetOf<String>()
+        val foundSegmented = mutableSetOf<String>()
         val foundParticle = mutableSetOf<String>()
         val next = mutableListOf<Pair<List<String>, Int>>()
         for ((current, insertsUsed) in frontier) {
             val variants = mutableListOf<Pair<List<String>, Int>>()
+            // 첫 키도 옆 키를 잘못 누를 수 있습니다. 네 글자
+            // 이상에서만, 옆 키 교환만 봅니다. 예: 거바말고 ->
+            // 서버말고 (ㄱ을 ㅅ으로, ㅏ를 ㅓ로). 짧은 말과
+            // 첫 키 빼기·끼워 넣기는 보지 않아 제대로 친
+            // 단어가 바뀌지 않게 합니다.
+            if (word.length >= 4) {
+                val firstPos = keyPositions[current[0]]
+                if (firstPos != null) {
+                    for ((key, other) in keyPositions) {
+                        if (key == current[0]) continue
+                        if (kotlin.math.abs(firstPos.first - other.first) > 1 ||
+                            kotlin.math.abs(firstPos.second - other.second) > 1.0
+                        ) continue
+                        variants.add(
+                            current.toMutableList().apply { this[0] = key } to
+                                insertsUsed
+                        )
+                    }
+                }
+            }
             for (i in 1 until current.size) {
                 // 키 하나 빼기
                 variants.add(current.toMutableList().apply { removeAt(i) } to insertsUsed)
@@ -900,6 +959,21 @@ private fun generalFinalCorrection(word: String, presses: List<String>): String 
                 // 자음 사이에 빠진 모음도 끼워 넣습니다. 예: 숮ㅇ -> 수정
                 // 빠진 받침·초성 ㅇ도 봅니다. 예: 배끄란드로 -> 백그라운드로
                 insertKeys.addAll(listOf("ㅓ", "ㅏ", "ㅣ", "ㅡ", "ㅜ", "ㅗ", "ㅇ"))
+                // 받침 뒤에 와야 할 초성이 통째로 빠진 경우입니다.
+                // 예: 게이맸는데 -> 게임했는데 (ㅎ), 아노이게 ->
+                // 안보이게 (ㅂ). 자음 뒤 모음 앞에서만, 네 글자
+                // 이상에서만 봅니다.
+                val vowels = setOf(
+                    "ㅏ", "ㅐ", "ㅑ", "ㅒ", "ㅓ", "ㅔ", "ㅕ", "ㅖ",
+                    "ㅗ", "ㅛ", "ㅜ", "ㅠ", "ㅡ", "ㅣ"
+                )
+                if (word.length >= 4 && current[i] in vowels &&
+                    current[i - 1] !in vowels
+                ) {
+                    insertKeys.addAll(
+                        listOf("ㅂ", "ㅎ", "ㄴ", "ㄱ", "ㄷ", "ㅅ", "ㅈ")
+                    )
+                }
                 compoundVowelBefore[current[i]]?.let { insertKeys.addAll(it) }
                 compoundVowelAfter[current[i - 1]]?.let { insertKeys.addAll(it) }
                 // 낱자가 섞인 깨진 입력과 다섯 글자 이상 긴 말은
@@ -963,10 +1037,14 @@ private fun generalFinalCorrection(word: String, presses: List<String>): String 
                     !isWeird(effectiveCandidate)
                 ) {
                     val candidate = effectiveCandidate
-                    if (candidate in koDict ||
-                        isSegmentedDictWord(candidate)
-                    ) {
+                    // 사전에 통째로 있는 후보를 두 단어로 나뉘는
+                    // 후보보다 먼저 인정합니다. 예: 아노이게 ->
+                    // 안보이게(사전)와 안고이게(안고+이게)가 함께
+                    // 나와도 안보이게를 씁니다.
+                    if (candidate in koDict) {
                         found.add(candidate)
+                    } else if (isSegmentedDictWord(candidate)) {
+                        foundSegmented.add(candidate)
                     } else if (isParticleSegmentedWord(candidate)) {
                         foundParticle.add(candidate)
                     }
@@ -975,6 +1053,8 @@ private fun generalFinalCorrection(word: String, presses: List<String>): String 
         }
         if (found.size == 1) return found.first()
         if (found.size > 1) return word
+        if (foundSegmented.size == 1) return foundSegmented.first()
+        if (foundSegmented.size > 1) return word
         if (foundParticle.size == 1) return foundParticle.first()
         if (foundParticle.size > 1) return word
         frontier = next
