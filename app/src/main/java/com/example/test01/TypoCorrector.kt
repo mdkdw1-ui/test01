@@ -664,23 +664,6 @@ fun correctWithPresses(
             }
           }
         }
-        for ((_, candidate, candidatePresses) in
-            chainedCandidates.sortedByDescending { it.first }
-        ) {
-            if (System.currentTimeMillis() > deadline) break
-            // 결과가 사전 단어이거나 사전 단어 두 개로 나뉠 때만
-            // 인정합니다. 조사만 붙은 후보(자동로 같은 것)는 원래
-            // 단어의 일반 교정(자동으로)을 가릴 수 있어 여기서는
-            // 인정하지 않습니다.
-            val chained = generalFinalCorrection(
-                candidate, candidatePresses, deadline
-            )
-            if (chained != candidate &&
-                (chained in koDict || isSegmentedDictWord(chained))
-            ) {
-                return chained
-            }
-        }
         // 짧은 말은 옆 모음을 두 번 헷갈릴 수 있습니다.
         // 예: 그븐 -> 구분 (ㅡ를 ㅜ로 두 번). 후보가 하나로
         // 좁혀질 때만 바꾸고, 긴 말은 후보가 많아져 보지 않습니다.
@@ -735,6 +718,27 @@ fun correctWithPresses(
         if (final) {
             val inserted = singleVowelInsertCorrection(word, presses)
             if (inserted != word) return inserted
+        }
+        // 옆 모음 교환 + 일반 교정 조합은 targeted 교정(낱자 섞임,
+        // 쌍자음 재해석, 빠진 모음) 뒤에 봅니다. 먼저 돌리면
+        // 40ms를 다 써서 정답인 targeted 교정까지 도달하지 못합니다.
+        // 예: 사바허ㅏㄱ인에서 -> 서버확인에서
+        for ((_, candidate, candidatePresses) in
+            chainedCandidates.sortedByDescending { it.first }
+        ) {
+            if (System.currentTimeMillis() > deadline) break
+            // 결과가 사전 단어이거나 사전 단어 두 개로 나뉠 때만
+            // 인정합니다. 조사만 붙은 후보(자동로 같은 것)는 원래
+            // 단어의 일반 교정(자동으로)을 가릴 수 있어 여기서는
+            // 인정하지 않습니다.
+            val chained = generalFinalCorrection(
+                candidate, candidatePresses, deadline
+            )
+            if (chained != candidate &&
+                (chained in koDict || isSegmentedDictWord(chained))
+            ) {
+                return chained
+            }
         }
         // 확정 순간에만, 하드코딩 사전에 없는 비슷한 오타를
         // 일반 로직으로 고칩니다. 예: 수장되며누 -> 수정되면,
