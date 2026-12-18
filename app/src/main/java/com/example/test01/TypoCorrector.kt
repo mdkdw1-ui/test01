@@ -295,7 +295,13 @@ private val koDict: Set<String> by lazy {
         // 게이맸는데 -> 게임했는데, 아노이게 -> 안보이게,
         // 하즈고 -> 하자고, 븐서구기록 -> 분석기록,
         // 그븐 -> 구분 후보를 인정합니다.
-        "말고", "했는데", "안보이게", "하자고", "분석", "기록", "구분"
+        "말고", "했는데", "안보이게", "하자고", "분석", "기록", "구분",
+        // 자주 쓰는 말입니다. 사전에 있어야 열려있ㄴㄴ데 ->
+        // 열려있는데, 업사면 -> 없으면, 해졸래 -> 해줄래,
+        // 섭쪽 -> 서버쪽 후보를 인정하고 제대로 친 말도
+        // 바뀌지 않게 보호됩니다. 쪽은 서버쪽처럼 뒤에 붙는
+        // 한 글자 말이라 나눠 볼 수 있게 넣습니다.
+        "열려", "있는데", "없으면", "있으면", "해줄래", "줄래", "쪽"
     ))
     words
 }
@@ -557,9 +563,11 @@ fun correctWithPresses(
         // 헷갈립니다. 예: 토콘을 -> 토큰을, 하즈고 -> 하자고
         val adjacentVowelSwap = mapOf(
             "ㅔ" to listOf("ㅣ"), "ㅣ" to listOf("ㅔ"),
-            "ㅡ" to listOf("ㅜ", "ㅏ", "ㅗ"), "ㅜ" to listOf("ㅡ"),
+            "ㅡ" to listOf("ㅜ", "ㅏ", "ㅗ"), "ㅜ" to listOf("ㅡ", "ㅗ"),
             "ㅏ" to listOf("ㅓ", "ㅡ"), "ㅓ" to listOf("ㅏ"),
-            "ㅗ" to listOf("ㅡ")
+            // ㅗ와 ㅜ도 대각선으로 붙어 있어 헷갈립니다.
+            // 예: 해졸래 -> 해줄래
+            "ㅗ" to listOf("ㅡ", "ㅜ")
         )
         for (i in presses.indices) {
           for (swap in adjacentVowelSwap[presses[i]].orEmpty()) {
@@ -631,6 +639,15 @@ fun correctWithPresses(
             val reinterpreted = reinterpretDoubleConsonant(word, presses)
             if (reinterpreted != word) return reinterpreted
         }
+        // 확정 순간에만, 모음 키 하나가 빠진 경우를 먼저 봅니다.
+        // 긴 말은 일반 교정 후보가 많아져 40ms 제한에 걸릴 수
+        // 있어, 자리마다 모음 하나만 끼워 넣는 가벼운 검사를
+        // 먼저 합니다. 예: 열려있ㄴㄴ데 -> 열려있는데,
+        // 섭쪽 -> 서버쪽. 후보가 하나로 좁혀질 때만 바꿉니다.
+        if (final) {
+            val inserted = singleVowelInsertCorrection(word, presses)
+            if (inserted != word) return inserted
+        }
         // 확정 순간에만, 하드코딩 사전에 없는 비슷한 오타를
         // 일반 로직으로 고칩니다. 예: 수장되며누 -> 수정되면,
         // 갗ㅇ느갓도 -> 같은것도
@@ -667,6 +684,33 @@ fun correctWithPresses(
     return if (best != null && bestScore >= 5) best else word
 }
 
+/**
+ * 모음 키 하나가 빠진 입력인지 봅니다. 자리마다 단모음 하나만
+ * 끼워 넣어 사전 단어, 사전 단어 두 개, 사전 단어+조사가 되는
+ * 후보가 하나뿐일 때만 그 후보를 돌려줍니다.
+ * 예: 열려있ㄴㄴ데 -> 열려있는데, 섭쪽 -> 서버쪽
+ */
+private fun singleVowelInsertCorrection(
+    word: String,
+    presses: List<String>
+): String {
+    val found = mutableSetOf<String>()
+    for (i in 1..presses.size) {
+        for (key in listOf("ㅏ", "ㅓ", "ㅗ", "ㅜ", "ㅡ", "ㅣ")) {
+            val candidatePresses = presses.toMutableList()
+            candidatePresses.add(i, key)
+            val candidate = composePresses(candidatePresses)
+            if (candidate != word && !isWeird(candidate) &&
+                (candidate in koDict || isSegmentedDictWord(candidate) ||
+                    isParticleSegmentedWord(candidate))
+            ) {
+                found.add(candidate)
+            }
+        }
+    }
+    return if (found.size == 1) found.first() else word
+}
+
 /** 끝에 홀로 남은 낱자 하나를 떼어 낸 말입니다. 없으면 null입니다. */
 private fun trailingJamoTrimmed(word: String): String? {
     if (word.length < 2) return null
@@ -677,7 +721,8 @@ private fun trailingJamoTrimmed(word: String): String? {
 
 /** 후보가 사전 단어 두 개로 나뉘는지 봅니다. 예: 같은+것도, 수정+되면 */
 private fun isSegmentedDictWord(candidate: String): Boolean {
-    for (i in 2 until candidate.length - 1) {
+    // 뒤쪽이 한 글자여도 봅니다. 예: 서버+쪽
+    for (i in 2 until candidate.length) {
         if (candidate.substring(0, i) in koDict &&
             candidate.substring(i) in koDict
         ) {
