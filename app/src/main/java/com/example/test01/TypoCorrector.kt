@@ -279,7 +279,12 @@ private val koDict: Set<String> by lazy {
         "프로그램", "자동차", "가족", "시장", "친구", "컴퓨터",
         "휴대폰", "음식", "바다", "마을", "학교", "것도", "되면",
         "시계", "지게", "점심", "인천", "배달", "소리", "친구들",
-        "국가", "축구", "닫다", "밖에", "연결", "명령"
+        "국가", "축구", "닫다", "밖에", "연결", "명령",
+        // 서버 상태 확인처럼 자주 쓰는 말입니다. 사전에 있어야
+        // 붙여 친 말(서버확인)로 나눠 볼 수 있고, 제대로 친
+        // 오라클·인스턴스·로그도 바뀌지 않게 보호됩니다.
+        "서버", "오라클", "인스턴스", "로그", "생성", "시도",
+        "보여주는", "보여줘"
     ))
     words
 }
@@ -538,7 +543,8 @@ fun correctWithPresses(
         // 원래 단어가 사전에 있으면 위에서 이미 돌아가므로,
         // 제대로 친 사전 단어는 이 교환에 걸리지 않습니다.
         val adjacentVowelSwap = mapOf(
-            "ㅔ" to "ㅣ", "ㅣ" to "ㅔ", "ㅡ" to "ㅜ", "ㅜ" to "ㅡ"
+            "ㅔ" to "ㅣ", "ㅣ" to "ㅔ", "ㅡ" to "ㅜ", "ㅜ" to "ㅡ",
+            "ㅏ" to "ㅓ", "ㅓ" to "ㅏ"
         )
         for (i in presses.indices) {
             val swap = adjacentVowelSwap[presses[i]] ?: continue
@@ -568,6 +574,12 @@ fun correctWithPresses(
                     return chained
                 }
             }
+        }
+        // 확정 순간에만, 옆 모음을 여러 번 헷갈리고 낱자가
+        // 섞인 입력을 봅니다. 예: 사바허ㅏㄱ인에서 -> 서버확인에서
+        if (final) {
+            val vowelStray = adjacentVowelStrayCorrection(word, presses)
+            if (vowelStray != word) return vowelStray
         }
         // 확정 순간에만, 같은 자음을 두 번 누른 입력을 다른
         // 해석으로 다시 봅니다. 예: 하꾜(ㅎㅏㄱㄱㅛ) -> 학교
@@ -638,12 +650,96 @@ private val particles = setOf(
     "도", "에", "만", "로", "와", "과", "랑"
 )
 
-/** 후보가 사전 단어(또는 사전 단어 두 개)+한 글자 조사인지 봅니다. */
+/** 후보가 사전 단어(또는 사전 단어 두 개)+조사인지 봅니다. */
 private fun isParticleSegmentedWord(candidate: String): Boolean {
     if (candidate.length < 3) return false
-    if (candidate.takeLast(1) !in particles) return false
-    val stem = candidate.dropLast(1)
-    return stem in koDict || isSegmentedDictWord(stem)
+    if (candidate.takeLast(1) in particles) {
+        val stem = candidate.dropLast(1)
+        if (stem in koDict || isSegmentedDictWord(stem)) return true
+    }
+    // 에서·으로처럼 두 글자 조사도 봅니다.
+    // 예: 서버확인+에서, 자동으로(자동+으로)
+    val twoCharParticles = setOf(
+        "에서", "으로", "에게", "한테", "부터", "까지", "처럼", "보다"
+    )
+    if (candidate.length >= 4 &&
+        candidate.takeLast(2) in twoCharParticles
+    ) {
+        val stem = candidate.dropLast(2)
+        if (stem in koDict || isSegmentedDictWord(stem)) return true
+    }
+    return false
+}
+
+/**
+ * 옆 모음을 여러 번 헷갈리고 낱자가 섞인 입력을 고칩니다.
+ *
+ * ㅏ/ㅓ, ㅔ/ㅣ, ㅡ/ㅜ는 붙어 있는 키라 한 단어에서 두 번
+ * 이상 헷갈릴 수 있습니다. 일반 교정(키 빼기·옆 키·순서
+ * 바꾸기 조합)으로 보면 세 번 고쳐야 해 후보가 너무 많아지고
+ * 40ms 제한에 걸립니다. 그래서 옆 모음 교환 조합과 키 하나
+ * 빼기만으로 후보를 만들고, 사전 단어이거나 사전 단어 두 개,
+ * 또는 거기에 조사가 붙은 형태일 때만 인정합니다.
+ * 예: 사바허ㅏㄱ인에서 -> 서버확인에서
+ *     (ㅏ를 ㅓ로 두 번 바꾸고 낱자를 만든 ㅓ를 빼고 ㅗ를 넣음)
+ * 낱자가 섞인 깨진 입력에서만 쓰고, 후보가 하나로 좁혀질
+ * 때만 바꿉니다. 제대로 친 단어는 이 경로에 오지 않습니다.
+ */
+private fun adjacentVowelStrayCorrection(
+    word: String,
+    presses: List<String>
+): String {
+    if (!isWeird(word) || word.length < 4) return word
+    if (presses.size < 6 || presses.size > 16) return word
+    val swap = mapOf(
+        "ㅏ" to "ㅓ", "ㅓ" to "ㅏ",
+        "ㅔ" to "ㅣ", "ㅣ" to "ㅔ",
+        "ㅡ" to "ㅜ", "ㅜ" to "ㅡ"
+    )
+    val swappable = presses.indices.filter { swap.containsKey(presses[it]) }
+    if (swappable.isEmpty() || swappable.size > 6) return word
+    val found = mutableSetOf<String>()
+    // 교환할 위치의 모든 조합(최대 2^6=64가지), 키 하나 빼기
+    // (안 빼는 경우 포함), 복합모음 첫 키(ㅘ의 ㅗ, ㅝ의 ㅜ)
+    // 끼워 넣기만 봅니다. 학인 -> 확인처럼 ㅗ가 빠진 경우입니다.
+    for (mask in 0 until (1 shl swappable.size)) {
+        val swapped = presses.toMutableList()
+        for ((bit, index) in swappable.withIndex()) {
+            if (mask and (1 shl bit) != 0) {
+                swapped[index] = swap.getValue(swapped[index])
+            }
+        }
+        for (removeIndex in -1 until swapped.size) {
+            val base = if (removeIndex < 0) {
+                swapped
+            } else {
+                swapped.toMutableList().apply { removeAt(removeIndex) }
+            }
+            val variants = mutableListOf(base)
+            for (i in base.indices) {
+                when (base[i]) {
+                    "ㅏ", "ㅐ" -> variants.add(
+                        base.toMutableList().apply { add(i, "ㅗ") }
+                    )
+                    "ㅓ", "ㅔ" -> variants.add(
+                        base.toMutableList().apply { add(i, "ㅜ") }
+                    )
+                }
+            }
+            for (variant in variants) {
+                val candidate = composePresses(variant)
+                if (candidate == word || isWeird(candidate)) continue
+                if (candidate in koDict ||
+                    isSegmentedDictWord(candidate) ||
+                    isParticleSegmentedWord(candidate)
+                ) {
+                    found.add(candidate)
+                    if (found.size > 1) return word
+                }
+            }
+        }
+    }
+    return if (found.size == 1) found.first() else word
 }
 
 /**
