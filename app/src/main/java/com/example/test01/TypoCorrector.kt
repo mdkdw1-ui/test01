@@ -803,7 +803,7 @@ private fun generalFinalCorrection(word: String, presses: List<String>): String 
                 next.add(variant to variantInserts)
                 val candidate = composePresses(variant)
                 if (candidate != word &&
-                    (word.length >= 4 || variant.size > presses.size) &&
+                    (word.length >= 4 || variant.size > presses.size || candidate in koDict) &&
                     candidate.length >= word.length - 1 &&
                     !isWeird(candidate)
                 ) {
