@@ -751,7 +751,7 @@ private fun generalFinalCorrection(word: String, presses: List<String>): String 
                 // 복합모음이 되는 경우만 봅니다.
                 val insertKeys = mutableSetOf(current[i - 1], current[i])
                 // 자음 사이에 빠진 모음도 끼워 넣습니다. 예: 숮ㅇ -> 수정
-                insertKeys.addAll(listOf("ㅓ", "ㅏ", "ㅣ", "ㅡ"))
+                insertKeys.addAll(listOf("ㅓ", "ㅏ", "ㅣ", "ㅡ", "ㅜ", "ㅗ"))
                 compoundVowelBefore[current[i]]?.let { insertKeys.addAll(it) }
                 compoundVowelAfter[current[i - 1]]?.let { insertKeys.addAll(it) }
                 if (insertsUsed == 0) {
