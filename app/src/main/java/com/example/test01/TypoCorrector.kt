@@ -284,7 +284,13 @@ private val koDict: Set<String> by lazy {
         // 붙여 친 말(서버확인)로 나눠 볼 수 있고, 제대로 친
         // 오라클·인스턴스·로그도 바뀌지 않게 보호됩니다.
         "서버", "오라클", "인스턴스", "로그", "생성", "시도",
-        "보여주는", "보여줘"
+        "보여주는", "보여줘",
+        // 자주 쓰는 말입니다. 사전에 있어야 빠진 키를 끼워 넣은
+        // 후보(ㄱㄴ데 -> 근데, 상태혹인 -> 상태확인,
+        // ㅍ롬ㅍ트 -> 프롬프트, 배끄란드로 -> 백그라운드로)를
+        // 인정하고, 제대로 친 말도 바뀌지 않게 보호됩니다.
+        "근데", "상태", "백그라운드", "프롬프트", "공간", "소스",
+        "코드", "토큰", "라디오", "새벽", "안나옴", "것"
     ))
     words
 }
@@ -892,13 +898,21 @@ private fun generalFinalCorrection(word: String, presses: List<String>): String 
                 // 복합모음이 되는 경우만 봅니다.
                 val insertKeys = mutableSetOf(current[i - 1], current[i])
                 // 자음 사이에 빠진 모음도 끼워 넣습니다. 예: 숮ㅇ -> 수정
-                insertKeys.addAll(listOf("ㅓ", "ㅏ", "ㅣ", "ㅡ", "ㅜ", "ㅗ"))
+                // 빠진 받침·초성 ㅇ도 봅니다. 예: 배끄란드로 -> 백그라운드로
+                insertKeys.addAll(listOf("ㅓ", "ㅏ", "ㅣ", "ㅡ", "ㅜ", "ㅗ", "ㅇ"))
                 compoundVowelBefore[current[i]]?.let { insertKeys.addAll(it) }
                 compoundVowelAfter[current[i - 1]]?.let { insertKeys.addAll(it) }
-                if (insertsUsed == 0) {
+                // 낱자가 섞인 깨진 입력과 다섯 글자 이상 긴 말은
+                // 키가 두 개 빠져도 봅니다. 예: ㅍ롬ㅍ트 -> 프롬프트
+                // (ㅡ 두 개), 배끄란드로 -> 백그라운드로 (ㅇ, ㅜ).
+                // 짧은 말은 한 개만 봐서 제대로 친 단어가 바뀌지
+                // 않게 하고, 40ms 제한이 키 눌림을 지킵니다.
+                val maxInserts = if (isWeird(word) || word.length >= 5) 2 else 1
+                if (insertsUsed < maxInserts) {
                     for (key in insertKeys) {
                         variants.add(
-                            current.toMutableList().apply { add(i, key) } to 1
+                            current.toMutableList().apply { add(i, key) } to
+                                insertsUsed + 1
                         )
                     }
                 }
@@ -906,10 +920,12 @@ private fun generalFinalCorrection(word: String, presses: List<String>): String 
             // 맨 끝에서 빠진 키도 같은 방식으로 끼워 넣습니다.
             val endKeys = mutableSetOf(current.last())
             compoundVowelAfter[current.last()]?.let { endKeys.addAll(it) }
-            if (insertsUsed == 0) {
+            val maxEndInserts = if (isWeird(word) || word.length >= 5) 2 else 1
+            if (insertsUsed < maxEndInserts) {
                 for (key in endKeys) {
                     variants.add(
-                        current.toMutableList().apply { add(key) } to 1
+                        current.toMutableList().apply { add(key) } to
+                            insertsUsed + 1
                     )
                 }
             }
@@ -930,11 +946,23 @@ private fun generalFinalCorrection(word: String, presses: List<String>): String 
                 // 키 수 후보를 인정하면 전화 -> 전혀, 수장 -> 수정
                 // 처럼 제대로 친 짧은 단어가 바뀝니다. 옆 모음
                 // 교환(스정 -> 수정)은 위의 전용 경로에서 봅니다.
-                if (candidate != word &&
-                    (word.length >= 4 || variant.size > presses.size) &&
-                    candidate.length >= word.length - 1 &&
+                // 같은 자음 두 번 기록은 받침+초성으로도 읽힙니다.
+                // 예: 배끄라운드로 -> 백그라운드로. 후보 자체가
+                // 사전에 없어도 다른 해석이 사전에 있으면 그쪽을
+                // 후보로 봅니다.
+                val effectiveCandidate = if (candidate != word &&
                     !isWeird(candidate)
                 ) {
+                    reinterpretDoubleConsonant(candidate, variant)
+                } else {
+                    candidate
+                }
+                if (effectiveCandidate != word &&
+                    (word.length >= 4 || variant.size > presses.size) &&
+                    effectiveCandidate.length >= word.length - 1 &&
+                    !isWeird(effectiveCandidate)
+                ) {
+                    val candidate = effectiveCandidate
                     if (candidate in koDict ||
                         isSegmentedDictWord(candidate)
                     ) {
