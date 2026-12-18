@@ -650,17 +650,29 @@ fun correctWithPresses(
             }
             if (final && word.length >= 4) {
                 var score = 0
+                val particleSuffixes = setOf(
+                    "에서", "으로", "에게", "한테", "부터", "까지",
+                    "처럼", "보다", "은", "는", "이", "가", "을",
+                    "를", "의", "도", "에", "만", "로", "와", "과", "랑"
+                )
                 for (len in 2 until candidate.length) {
                     if (candidate.substring(0, len) in koDict) {
                         score = maxOf(score, len)
                     }
-                    if (candidate.substring(candidate.length - len) in koDict) {
+                    val suffix = candidate.substring(candidate.length - len)
+                    if (suffix in koDict && suffix !in particleSuffixes) {
                         score = maxOf(score, len)
                     }
                 }
-                chainedCandidates.add(
-                    Triple(score, candidate, candidatePresses.toList())
-                )
+                // 사전 단어와 겹치는 부분이 없는 후보는 일반 교정이
+                // 직접 보는 편이 낫습니다. 그런 후보까지 chained로
+                // 돌리면 40ms를 다 써서 정작 일반 교정이 굶습니다.
+                // 예: 자도으로 -> 자동으로
+                if (score >= 2) {
+                    chainedCandidates.add(
+                        Triple(score, candidate, candidatePresses.toList())
+                    )
+                }
             }
           }
         }
@@ -886,10 +898,17 @@ private fun adjacentVowelStrayCorrection(
     // 예전 상한(6개)에 걸려 사바허ㅏㄱ인에서를 고치지 못했습니다.
     // 키 하나 빼기(안 빼는 경우 포함), 복합모음 첫 키(ㅘ의 ㅗ,
     // ㅝ의 ㅜ) 끼워 넣기만 봅니다. 학인 -> 확인처럼 ㅗ가 빠진 경우입니다.
-    for (mask in 0 until (1 shl swappable.size)) {
-        if (Integer.bitCount(mask) > 3) continue
-        if (mask % 64 == 0 && System.currentTimeMillis() > deadline) {
-            return word
+    // 교환 횟수가 적은 조합부터 봅니다. 마감 시간이 지나도 이미
+    // 찾은 후보가 하나뿐이면 그 후보를 씁니다. 예전에는 찾은
+    // 후보를 버리고 원래 단어를 돌려줬습니다.
+    val masks = (0 until (1 shl swappable.size))
+        .filter { Integer.bitCount(it) <= 3 }
+        .sortedBy { Integer.bitCount(it) }
+    for ((maskIndex, mask) in masks.withIndex()) {
+        if (maskIndex % 16 == 0 &&
+            System.currentTimeMillis() > deadline
+        ) {
+            return if (found.size == 1) found.first() else word
         }
         val swapped = presses.toMutableList()
         for ((bit, index) in swappable.withIndex()) {
@@ -1157,7 +1176,15 @@ private fun generalFinalCorrection(
                 if (++deadlineChecks % 256 == 0 &&
                     System.currentTimeMillis() > deadline
                 ) {
-                    return word
+                    // 이미 찾은 후보가 하나로 좁혀졌으면 버리지 않습니다.
+                    return when {
+                        found.size == 1 -> found.first()
+                        found.isEmpty() && foundSegmented.size == 1 ->
+                            foundSegmented.first()
+                        found.isEmpty() && foundSegmented.isEmpty() &&
+                            foundParticle.size == 1 -> foundParticle.first()
+                        else -> word
+                    }
                 }
                 if (!seen.add(variant)) continue
                 next.add(variant to variantInserts)
