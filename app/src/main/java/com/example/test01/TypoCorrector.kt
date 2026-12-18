@@ -496,7 +496,13 @@ fun correctWithPresses(
             }
         }
     }
-    if (presses.size < 2 || word in koDict) return word
+    // 사전 단어, 사전 단어 두 개를 붙여 친 말(수정확인),
+    // 사전 단어+조사(여행은)는 제대로 친 말로 보고 그대로 둡니다.
+    if (presses.size < 2 || word in koDict ||
+        isSegmentedDictWord(word) || isParticleSegmentedWord(word)
+    ) {
+        return word
+    }
     val wordWeird = isWeird(word)
     var best: String? = null
     var bestScore = -1
@@ -525,21 +531,42 @@ fun correctWithPresses(
     // 단자모처럼 이상한 글자가 사라지는 경우에만 씁니다.
     if (autoOnly) {
         if (best != null && best in koDict) return best
-        // ㅔ와 ㅣ는 위아래로 붙어 있어 자주 헷갈립니다. 이 한 쌍만
-        // 자동 경로에서 허용하되, 바꾼 단어가 사전에 있을 때만 적용합니다.
+        // ㅔ와 ㅣ는 위아래로, ㅡ와 ㅜ는 좌우로 붙어 있어 자주
+        // 헷갈립니다. 이 두 쌍만 자동 경로에서 허용하되, 바꾼
+        // 단어가 사전에 있을 때만 적용합니다.
+        // 예: 이지 -> 이제, 스정 -> 수정, 키보두 -> 키보드
+        // 원래 단어가 사전에 있으면 위에서 이미 돌아가므로,
+        // 제대로 친 사전 단어는 이 교환에 걸리지 않습니다.
+        val adjacentVowelSwap = mapOf(
+            "ㅔ" to "ㅣ", "ㅣ" to "ㅔ", "ㅡ" to "ㅜ", "ㅜ" to "ㅡ"
+        )
         for (i in presses.indices) {
-            val swap = when (presses[i]) {
-                "ㅔ" -> "ㅣ"
-                "ㅣ" -> "ㅔ"
-                else -> continue
-            }
+            val swap = adjacentVowelSwap[presses[i]] ?: continue
             val candidatePresses = presses.toMutableList()
             candidatePresses[i] = swap
             val candidate = composePresses(candidatePresses)
-            if (candidate != word && candidate in koDict &&
-                !isWeird(candidate)
-            ) {
+            if (candidate == word || isWeird(candidate)) continue
+            if (candidate in koDict || isSegmentedDictWord(candidate)) {
                 return candidate
+            }
+            // 붙여 친 두 단어에 오타가 하나씩 있는 경우입니다.
+            // 예: 스정학인 -> (ㅡ를 ㅜ로) 수정학인 -> (ㅗ 끼워 넣기)
+            // 수정확인. 일반 교정을 처음부터 두 번 조합하면
+            // 후보가 많아져 40ms 제한에 걸릴 수 있어, 옆 모음
+            // 교환을 먼저 하고 나머지를 일반 교정으로 봅니다.
+            // 결과가 사전 단어이거나 사전 단어 두 개로 나뉠
+            // 때만 인정합니다. 조사만 붙은 후보(자동로 같은 것)는
+            // 원래 단어의 일반 교정(자동으로)을 가릴 수 있어
+            // 여기서는 인정하지 않습니다.
+            if (final && word.length >= 4) {
+                val chained = generalFinalCorrection(
+                    candidate, candidatePresses
+                )
+                if (chained != candidate &&
+                    (chained in koDict || isSegmentedDictWord(chained))
+                ) {
+                    return chained
+                }
             }
         }
         // 확정 순간에만, 같은 자음을 두 번 누른 입력을 다른
@@ -802,8 +829,13 @@ private fun generalFinalCorrection(word: String, presses: List<String>): String 
                 if (!seen.add(variant)) continue
                 next.add(variant to variantInserts)
                 val candidate = composePresses(variant)
+                // 세 글자 이하에서는 키를 끼워 넣은 후보만
+                // 인정합니다. 사전 후보라는 이유만으로 같은
+                // 키 수 후보를 인정하면 전화 -> 전혀, 수장 -> 수정
+                // 처럼 제대로 친 짧은 단어가 바뀝니다. 옆 모음
+                // 교환(스정 -> 수정)은 위의 전용 경로에서 봅니다.
                 if (candidate != word &&
-                    (word.length >= 4 || variant.size > presses.size || candidate in koDict) &&
+                    (word.length >= 4 || variant.size > presses.size) &&
                     candidate.length >= word.length - 1 &&
                     !isWeird(candidate)
                 ) {

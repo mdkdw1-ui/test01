@@ -917,11 +917,13 @@ class SimpleImeService : InputMethodService() {
     // ㅔ·ㅣ가 든 단어도 자동 경로를 타야 합니다. 이게 없으면
     // 이지(→이제)처럼 낱자도 쌍자음도 없는 ㅔ/ㅣ 오타는
     // correctWithPresses의 ㅔ↔ㅣ 교환까지 도달하지 못합니다.
-    // 교환 자체는 사전에 있는 후보일 때만 적용되므로,
-    // 제대로 친 단어는 사전에 있으면 그대로 둡니다.
+    // ㅡ·ㅜ도 마찬가지입니다. 스정(→수정)은 누른 키가 5개라
+    // 아래 6개 조건에 걸리지 않아, 이게 없으면 자동 교정까지
+    // 도달하지 못합니다. 교환 자체는 사전에 있는 후보일 때만
+    // 적용되므로, 제대로 친 단어는 사전에 있으면 그대로 둡니다.
     private fun shouldAutoCorrect(word: String, presses: List<String>): Boolean {
         if (word.any { it.code in 0x3131..0x3163 }) return true
-        if (presses.any { it == "ㅔ" || it == "ㅣ" }) return true
+        if (presses.any { it == "ㅔ" || it == "ㅣ" || it == "ㅡ" || it == "ㅜ" }) return true
         // 네 글자 이상은 확정 순간의 일반 교정(수장되며누->수정되면)
         // 까지 도달해야 합니다. 건련->관련처럼 두 글자라도 누른 키가
         // 6개 이상이면 같은 일반 교정을 봅니다. 세 글자 이하에서는
