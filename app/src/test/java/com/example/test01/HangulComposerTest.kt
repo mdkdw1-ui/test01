@@ -78,4 +78,46 @@ class HangulComposerTest {
         assertEquals("ㄴ", jong)
         assertEquals("한", HangulComposer.compose(cho, jung, jong))
     }
+
+    @Test
+    fun backspaceUndoesOneKeyPress() {
+        // 복합모음·이중모음은 첫 성분으로, 쌍받침은 첫 자음으로
+        // 줄입니다. 예전에는 과 -> ㄱ, 야 -> ㅇ으로 사라졌습니다.
+        assertEquals("고", HangulComposer.dropLastJamo("과", "ㅏ"))
+        assertEquals("아", HangulComposer.dropLastJamo("야", "ㅏ"))
+        assertEquals("애", HangulComposer.dropLastJamo("얘", "ㅐ"))
+        // 시프트로 친 ㅒ 한 번은 통째로 지웁니다.
+        assertEquals("ㅇ", HangulComposer.dropLastJamo("얘", "ㅒ"))
+        assertEquals("우", HangulComposer.dropLastJamo("유", "ㅜ"))
+        assertEquals("으", HangulComposer.dropLastJamo("의", "ㅣ"))
+        assertEquals("박", HangulComposer.dropLastJamo("밖", "ㄱ"))
+        assertEquals("바", HangulComposer.dropLastJamo("밖", "ㄲ"))
+        assertEquals("잇", HangulComposer.dropLastJamo("있", "ㅅ"))
+        assertEquals("갑", HangulComposer.dropLastJamo("값", "ㅅ"))
+        assertEquals("ㄱ", HangulComposer.dropLastJamo("가", "ㅏ"))
+        assertEquals("가", HangulComposer.dropLastJamo("간", "ㄴ"))
+        assertEquals("ㅗ", HangulComposer.dropLastJamo("ㅘ", "ㅏ"))
+        assertEquals("ㄱ", HangulComposer.dropLastJamo("ㄲ", "ㄱ"))
+        assertEquals("", HangulComposer.dropLastJamo("ㄲ", "ㄲ"))
+    }
+
+    @Test
+    fun pressesForRebuildsKeyHistory() {
+        assertEquals(
+            listOf("ㅅ", "ㅜ", "ㅈ", "ㅓ", "ㅇ"),
+            HangulComposer.pressesFor("수정")
+        )
+        assertEquals(
+            listOf("ㄱ", "ㅗ", "ㅏ"),
+            HangulComposer.pressesFor("과")
+        )
+        assertEquals(
+            listOf("ㅇ", "ㅏ", "ㅏ"),
+            HangulComposer.pressesFor("야")
+        )
+        assertEquals(
+            listOf("ㄱ", "ㅏ", "ㅂ", "ㅅ"),
+            HangulComposer.pressesFor("값")
+        )
+    }
 }

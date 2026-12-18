@@ -34,6 +34,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import org.json.JSONArray
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
 class SimpleImeService : InputMethodService() {
@@ -44,7 +45,6 @@ class SimpleImeService : InputMethodService() {
     private var clipboardMode = false
     private var punctuationMode = false
     private var pendingAccidentalPunct = false
-    private var lastComposingAt = 0L
     private var lastTapAt = 0L
     private var lastTapPos = -1
     private var lastKeyAt = 0L
@@ -52,6 +52,20 @@ class SimpleImeService : InputMethodService() {
     private var composing = ""
     private var composingStart = -1
     private var composingEnd = -1
+    // 직전 조합 길이입니다. 선택 변경이 되울림인지 커서 이동인지
+    // SelectionSync가 시간(350ms)이 아니라 위치로 판정할 때 씁니다.
+    private var prevComposingLength = 0
+    // 추천 줄에서 사용자가 직접 고른 후보는 확정 때 자동 교정으로
+    // 다시 바꾸지 않습니다.
+    private var composingChosen = false
+    // 기록 지우기 직후 현재 클립이 다시 기록에 쌓이지 않게 막습니다.
+    private var suppressedClipText: String? = null
+    // AI 요청은 한 번에 하나만 보냅니다. 빨리 칠 때 단어마다
+    // 스레드와 API 요청이 쌓이는 것을 막습니다.
+    private val aiInFlight = AtomicBoolean(false)
+    // 숫자·비밀번호 입력창에서 영문으로 강제하기 전의 한글 상태입니다.
+    // 일반 입력창으로 돌아오면 원래 상태로 되돌립니다.
+    private var koreanBeforeForcedEnglish: Boolean? = null
     private val pressHistory = mutableListOf<String>()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var backspaceRepeating = false
@@ -70,6 +84,9 @@ class SimpleImeService : InputMethodService() {
         // 읽으면 두 번째 복사가 기록에 안 남습니다.
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         val listener = ClipboardManager.OnPrimaryClipChangedListener {
+            // 새로 복사한 경우입니다. 기록 지우기로 막아 둔 같은
+            // 내용이라도 다시 복사하면 기록에 남아야 합니다.
+            suppressedClipText = null
             rememberClipboard()
             if (clipboardMode) setInputView(onCreateInputView())
         }
@@ -81,6 +98,12 @@ class SimpleImeService : InputMethodService() {
     override fun onDestroy() {
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipListener?.let { clipboard.removePrimaryClipChangedListener(it) }
+        backspaceRepeating = false
+        voiceContinuous = false
+        speechRecognizer?.destroy()
+        speechRecognizer = null
+        mainHandler.removeCallbacksAndMessages(null)
+        previewHandler.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
 
@@ -130,7 +153,9 @@ class SimpleImeService : InputMethodService() {
     }
 
     override fun onCreateInputView(): View {
-        rememberClipboard()
+        // 클립보드 기록은 복사 리스너와 서비스 시작 때만 쌓습니다.
+        // 화면을 다시 만들 때마다(시프트·모드 전환) 읽으면 느려지고,
+        // 기록 지우기 직후에는 지운 내용이 바로 되살아납니다.
         val content = if (clipboardMode) clipboardView() else keyboardView()
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -363,12 +388,14 @@ class SimpleImeService : InputMethodService() {
         if (symbolMode) {
             keyRow(
                 listOf("가", "한/영", ",", " ", lastPunct(), "⏎"),
-                weights = listOf(1.5f, 1f, 1f, 4f, 1f, 1.5f)
+                weights = listOf(1.5f, 1f, 1f, 4f, 1f, 1.5f),
+                punctPopupKey = lastPunct()
             )
         } else {
             keyRow(
                 listOf("?!", "한/영", "📋", " ", lastPunct(), "🎤", "⏎"),
-                weights = listOf(1f, 1f, 1f, 3f, 1f, 1f, 1f)
+                weights = listOf(1f, 1f, 1f, 3f, 1f, 1f, 1f),
+                punctPopupKey = lastPunct()
             )
         }
 
@@ -378,7 +405,12 @@ class SimpleImeService : InputMethodService() {
         heightDp: Int = 58,
         stagger: Int = -1,
         gridUnits: Int = 10,
-        leftSpacer: Float = -1f
+        leftSpacer: Float = -1f,
+        // 아래줄 구두점 키입니다. 팝업에서 #·♡ 같은 기호를 골라
+        // 이 키가 그 기호로 바뀌어도 길게 눌러 팝업을 다시 열 수
+        // 있어야 합니다. 예전에는 . , ! ? 일 때만 열려서, 다른
+        // 기호를 고르면 팝업으로 돌아갈 길이 없었습니다.
+        punctPopupKey: String? = null
     ): LinearLayout {
         val rowView = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -443,20 +475,22 @@ class SimpleImeService : InputMethodService() {
             if (key == "⌫") attachBackspaceRepeat(btn)
             else {
                 attachKeyTouch(btn, key)
-                if (key in listOf(".", ",", "!", "?")) {
-                    btn.setOnLongClickListener {
-                        vibrate()
-                        finishComposing()
-                        punctuationMode = true
-                        setInputView(onCreateInputView())
-                        true
-                    }
-                }
                 longPressSymbols[key]?.let { symbol ->
                     btn.setOnLongClickListener {
                         vibrate()
                         finishComposing()
                         currentInputConnection?.commitText(symbol, 1)
+                        true
+                    }
+                }
+                // 구두점 팝업은 아래줄 키에서만, 기억된 기호가
+                // 무엇이든 길게 눌러 열 수 있게 합니다.
+                if (punctPopupKey != null && key == punctPopupKey) {
+                    btn.setOnLongClickListener {
+                        vibrate()
+                        finishComposing()
+                        punctuationMode = true
+                        setInputView(onCreateInputView())
                         true
                     }
                 }
@@ -492,9 +526,13 @@ class SimpleImeService : InputMethodService() {
                     showKeyPreview(key, btn)
                     longPressed = false
                     val runnable = Runnable {
-                        // 롱클릭 리스너가 없는 키는 길게 눌러도
-                        // 뗄 때 입력되게 합니다(키 먹힘 방지).
-                        longPressed = btn.performLongClick()
+                        // 화면이 다시 만들어져 이 버튼이 떨어져 나갔으면
+                        // 옛 버튼의 길게 누르기가 뒤늦게 입력되지 않게 합니다.
+                        if (btn.isAttachedToWindow) {
+                            // 롱클릭 리스너가 없는 키는 길게 눌러도
+                            // 뗄 때 입력되게 합니다(키 먹힘 방지).
+                            longPressed = btn.performLongClick()
+                        }
                     }
                     longPressRunnable = runnable
                     mainHandler.postDelayed(runnable, 450)
@@ -525,9 +563,13 @@ class SimpleImeService : InputMethodService() {
                     backspaceRepeating = true
                     mainHandler.postDelayed(object : Runnable {
                         override fun run() {
-                            if (backspaceRepeating) {
+                            // 버튼이 화면에서 떨어졌는데 UP을 못 받으면
+                            // 연속 삭제가 멈추지 않고 계속 지웁니다.
+                            if (backspaceRepeating && btn.isAttachedToWindow) {
                                 onBackspace()
                                 mainHandler.postDelayed(this, 60)
+                            } else {
+                                backspaceRepeating = false
                             }
                         }
                     }, 400)
@@ -596,24 +638,45 @@ class SimpleImeService : InputMethodService() {
         composing = ""
         composingStart = -1
         composingEnd = -1
+        prevComposingLength = 0
+        composingChosen = false
         // A new editor must not inherit correction context from the previous field.
         pressHistory.clear()
         pendingAccidentalPunct = false
-        lastComposingAt = 0L
+        // 이전 입력창의 탭 기록이 새 입력창의 첫 선택과 합쳐져
+        // 클립보드가 예상치 못하게 뜨지 않게 합니다.
+        lastTapAt = 0L
+        lastTapPos = -1
         backspaceRepeating = false
         clipboardMode = false
         punctuationMode = false
+        symbolMode = false
+        symbolPage2 = false
         shiftOn = false
-        // 숫자·전화·날짜·이메일 입력창은 영문/숫자 쪽으로 시작합니다.
-        val cls = (info?.inputType ?: 0) and android.text.InputType.TYPE_MASK_CLASS
-        val variation = (info?.inputType ?: 0) and android.text.InputType.TYPE_MASK_VARIATION
-        if (cls == android.text.InputType.TYPE_CLASS_NUMBER ||
+        // 숫자·전화·날짜·이메일·비밀번호 입력창은 영문 쪽으로
+        // 시작하되, 일반 입력창으로 돌아오면 원래 한글/영문
+        // 상태를 되돌립니다. 예전에는 숫자 입력창을 한 번 거치면
+        // 그 뒤로 계속 영문으로 남아 있었습니다.
+        val type = info?.inputType ?: 0
+        val cls = type and android.text.InputType.TYPE_MASK_CLASS
+        val variation = type and android.text.InputType.TYPE_MASK_VARIATION
+        val forcedEnglish = cls == android.text.InputType.TYPE_CLASS_NUMBER ||
             cls == android.text.InputType.TYPE_CLASS_PHONE ||
             cls == android.text.InputType.TYPE_CLASS_DATETIME ||
             variation == android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS ||
-            variation == android.text.InputType.TYPE_TEXT_VARIATION_URI
-        ) {
+            variation == android.text.InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS ||
+            variation == android.text.InputType.TYPE_TEXT_VARIATION_URI ||
+            variation == android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD ||
+            variation == android.text.InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD ||
+            variation == android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+        if (forcedEnglish) {
+            if (koreanBeforeForcedEnglish == null) {
+                koreanBeforeForcedEnglish = korean
+            }
             korean = false
+        } else {
+            koreanBeforeForcedEnglish?.let { korean = it }
+            koreanBeforeForcedEnglish = null
         }
         setInputView(onCreateInputView())
     }
@@ -630,80 +693,132 @@ class SimpleImeService : InputMethodService() {
             oldSelStart, oldSelEnd, newSelStart, newSelEnd,
             candidatesStart, candidatesEnd
         )
-        // 방금 조합 글자를 넣은 직후의 선택 변경은 에디터가 보낸
-        // 되울림이라, 커서 이동으로 보고 조합을 확정하면 ㅈㅓㅇ리처럼
-        // 자모가 낱자로 끊깁니다. 짧은 시간 안에서는 무시합니다.
-        if (composing.isNotEmpty() &&
-            System.currentTimeMillis() - lastComposingAt < 350
-        ) {
-            if (candidatesStart >= 0 && candidatesEnd > candidatesStart) {
-                composingStart = candidatesStart
-                composingEnd = candidatesEnd
+        // 선택 변경이 방금 넣은 조합 글자의 되울림인지, 사용자가
+        // 커서를 옮긴 것인지 시간(350ms)이 아니라 커서 위치와
+        // 조합 영역으로 판정합니다. 되울림이 늦게 도착해도 조합이
+        // 확정돼 자모가 낱자로 끊기지 않고, 반대로 입력 직후
+        // 커서를 옮기면 바로 확정됩니다. 판정 로직은 SelectionSync에
+        // 있고 단위 테스트로 검증합니다.
+        if (composing.isNotEmpty()) {
+            val trackedEnd = if (composingStart >= 0) {
+                composingStart + composing.length
+            } else {
+                composingEnd
             }
-            return
-        }
-        // 커서를 다른 곳으로 옮기면 candidates가 -1로 와서 마지막으로
-        // 알던 조합 영역을 잃습니다. 그 상태로 백스페이스를 누르면
-        // setComposingText가 커서 위치에 글자를 다시 넣어 버리므로,
-        // 유효한 영역이 올 때만 갱신하고 -1이면 이전 영역을 유지합니다.
-        // 커서를 클릭해 옮기면 조합을 확정합니다. 그래야 백스페이스가
-        // 원래 위치가 아니라 옮긴 커서에서 지웁니다.
-        // 조합 글자 안쪽을 눌러 커서를 옮긴 경우도 확정합니다. 끝이
-        // 아닌 곳에 커서가 있는데 조합이 남아 있으면, 백스페이스가
-        // 커서가 아니라 조합 마지막 자모를 지웁니다.
-        if (composing.isNotEmpty() &&
-            ((candidatesStart >= 0 && newSelStart != candidatesEnd) ||
-                (candidatesStart < 0 && newSelStart != oldSelStart &&
-                    newSelStart != composingEnd))
-        ) {
-            // 단모음·단자음·쌍자음 자동 교정은 커서를 옮겨 확정할 때도
-            // 똑같이 적용하고, 추천 줄도 함께 비웁니다. 맞춤법은
-            // 자동 교체하지 않습니다(autoOnly).
-            val ic = currentInputConnection
-            val regionStart = if (candidatesStart >= 0) candidatesStart
-                else composingStart
-            val regionEnd = if (candidatesStart >= 0) candidatesEnd
-                else composingEnd
-            var lengthDelta = 0
-            if (ic != null && regionStart >= 0 &&
-                shouldAutoCorrect(composing, pressHistory)
+            val hasCandidateRange = candidatesStart >= 0 &&
+                candidatesEnd > candidatesStart
+            // 커서 앞 글자는 판정에 꼭 필요할 때만 읽습니다.
+            val textBeforeCursor = if (!hasCandidateRange &&
+                !(newSelStart == newSelEnd && trackedEnd >= 0 &&
+                    newSelStart == trackedEnd)
             ) {
-                val corrected = TypoCorrector.correctWithPresses(
-                    composing, pressHistory, autoOnly = true, final = true
+                currentInputConnection
+                    ?.getTextBeforeCursor(composing.length, 0)?.toString()
+            } else {
+                null
+            }
+            when (
+                SelectionSync.decide(
+                    composingLength = composing.length,
+                    composingStart = composingStart,
+                    composingEnd = composingEnd,
+                    oldSelStart = oldSelStart,
+                    newSelStart = newSelStart,
+                    newSelEnd = newSelEnd,
+                    candidatesStart = candidatesStart,
+                    candidatesEnd = candidatesEnd,
+                    prevComposingLength = prevComposingLength,
+                    textBeforeCursor = textBeforeCursor,
+                    composingText = composing
                 )
-                if (corrected != composing) {
-                    // 바깥을 탭하면 에디터가 조합 영역을 이미 해제한
-                    // 상태라, 영역을 복원하지 않고 setComposingText를
-                    // 부르면 교정본이 탭한 위치에 복제됩니다.
-                    if (candidatesStart < 0 && regionEnd > regionStart) {
-                        ic.setComposingRegion(regionStart, regionEnd)
+            ) {
+                SelectionAction.ECHO_KEEP -> return
+                SelectionAction.ECHO_LEARN -> {
+                    if (hasCandidateRange) {
+                        composingStart = candidatesStart
+                        composingEnd = candidatesEnd
+                    } else if (newSelStart == newSelEnd) {
+                        composingEnd = newSelStart
+                        composingStart = newSelStart - composing.length
                     }
-                    ic.setComposingText(corrected, 1)
-                    lengthDelta = corrected.length - composing.length
+                    return
                 }
-            }
-            ic?.finishComposingText()
-            // 확정 과정에서 커서가 단어 끝으로 가 버리므로, 사용자가
-            // 탭한 위치로 되돌립니다. 교정으로 길이가 바뀌었으면
-            // 조합 영역 뒤 위치만 그만큼 밀어 줍니다.
-            if (ic != null && regionStart >= 0) {
-                fun adjusted(pos: Int): Int = when {
-                    pos <= regionStart -> pos
-                    pos >= regionEnd -> pos + lengthDelta
-                    else -> minOf(pos, regionStart + composing.length + lengthDelta)
+                SelectionAction.CLEAR_ONLY -> {
+                    // 편집기가 이미 조합을 확정하고 커서를 옮긴
+                    // 상태입니다. 여기서 다시 확정하거나 선택을
+                    // 되돌리면 교정본이 탭한 위치에 복제될 수 있어
+                    // 로컬 상태만 비웁니다.
+                    composing = ""
+                    composingStart = -1
+                    composingEnd = -1
+                    prevComposingLength = 0
+                    composingChosen = false
+                    pressHistory.clear()
+                    suggestionStrip?.removeAllViews()
+                    return
                 }
-                ic.setSelection(adjusted(newSelStart), adjusted(newSelEnd))
+                SelectionAction.FINISH_COMMIT -> {
+                    // 단모음·단자음·쌍자음 자동 교정은 커서를 옮겨
+                    // 확정할 때도 똑같이 적용하고, 추천 줄도 함께
+                    // 비웁니다. 맞춤법은 자동 교체하지 않습니다.
+                    val ic = currentInputConnection
+                    val regionStart = if (candidatesStart >= 0) {
+                        candidatesStart
+                    } else {
+                        composingStart
+                    }
+                    val regionEnd = if (candidatesStart >= 0) {
+                        candidatesEnd
+                    } else {
+                        composingEnd
+                    }
+                    var lengthDelta = 0
+                    if (ic != null && regionStart >= 0 &&
+                        shouldAutoCorrect(composing, pressHistory)
+                    ) {
+                        val corrected = TypoCorrector.correctWithPresses(
+                            composing, pressHistory,
+                            autoOnly = true, final = true
+                        )
+                        if (corrected != composing) {
+                            if (candidatesStart < 0 &&
+                                regionEnd > regionStart
+                            ) {
+                                ic.setComposingRegion(regionStart, regionEnd)
+                            }
+                            ic.setComposingText(corrected, 1)
+                            lengthDelta = corrected.length - composing.length
+                        }
+                    }
+                    ic?.finishComposingText()
+                    // 확정 과정에서 커서가 단어 끝으로 가 버리므로,
+                    // 사용자가 탭한 위치로 되돌립니다. 교정으로
+                    // 길이가 바뀌었으면 조합 영역 뒤 위치만 그만큼
+                    // 밀어 줍니다.
+                    if (ic != null && regionStart >= 0) {
+                        fun adjusted(pos: Int): Int = when {
+                            pos <= regionStart -> pos
+                            pos >= regionEnd -> pos + lengthDelta
+                            else -> minOf(
+                                pos,
+                                regionStart + composing.length + lengthDelta
+                            )
+                        }
+                        ic.setSelection(
+                            adjusted(newSelStart), adjusted(newSelEnd)
+                        )
+                    }
+                    composing = ""
+                    composingStart = -1
+                    composingEnd = -1
+                    prevComposingLength = 0
+                    composingChosen = false
+                    pressHistory.clear()
+                    suggestionStrip?.removeAllViews()
+                    return
+                }
+                SelectionAction.NONE -> Unit
             }
-            composing = ""
-            composingStart = -1
-            composingEnd = -1
-            pressHistory.clear()
-            suggestionStrip?.removeAllViews()
-            return
-        }
-        if (candidatesStart >= 0 && candidatesEnd > candidatesStart) {
-            composingStart = candidatesStart
-            composingEnd = candidatesEnd
         }
         // 글자 칠 곳을 두 번 누르면 붙여넣기 패널을 띄웁니다.
         // 타이핑 직후의 커서 이동은 탭으로 세지 않습니다.
@@ -729,6 +844,9 @@ class SimpleImeService : InputMethodService() {
     override fun onFinishInputView(finishingInput: Boolean) {
         finishComposing()
         backspaceRepeating = false
+        // 입력창을 떠나면 음성 인식도 멈춥니다. 계속 듣고 있으면
+        // 다음 입력창에 말한 내용이 들어갈 수 있습니다.
+        if (voiceContinuous) stopVoiceInput()
         super.onFinishInputView(finishingInput)
     }
 
@@ -753,6 +871,9 @@ class SimpleImeService : InputMethodService() {
             }
             "한/영" -> {
                 finishComposing()
+                // 사용자가 직접 바꾼 상태는 강제 전환 복원으로
+                // 덮어쓰지 않습니다.
+                koreanBeforeForcedEnglish = null
                 korean = !korean
                 shiftOn = false
                 symbolMode = false
@@ -822,6 +943,8 @@ class SimpleImeService : InputMethodService() {
                         ic.commitText(" ", 1)
                     }
                 }
+                prevComposingLength = composing.length
+                composingChosen = false
                 if (korean) pressHistory.add(input)
                 composing = if (korean) {
                     HangulComposer.append(composing, input)
@@ -840,10 +963,18 @@ class SimpleImeService : InputMethodService() {
                         val corrected = TypoCorrector.correctWithPresses(
                             composing, pressHistory, autoOnly = true
                         )
-                        if (corrected != composing) composing = corrected
+                        if (corrected != composing) {
+                            composing = corrected
+                            // 글자가 바뀌었으면 누른 키 기록도 지금
+                            // 글자 기준으로 맞춥니다. 옛 기록이 남으면
+                            // 다음 확정 때 엉뚱한 교정이 다시 걸립니다.
+                            pressHistory.clear()
+                            pressHistory.addAll(
+                                HangulComposer.pressesFor(composing)
+                            )
+                        }
                     }
                 }
-                lastComposingAt = System.currentTimeMillis()
                 ic.setComposingText(composing, 1)
                 // 추천 줄은 매 키마다 다시 만들지 않고 잠깐 모아서
                 // 갱신해 키 반응을 빠르게 합니다.
@@ -866,6 +997,8 @@ class SimpleImeService : InputMethodService() {
             composing = ""
             composingStart = -1
             composingEnd = -1
+            prevComposingLength = 0
+            composingChosen = false
             pressHistory.clear()
             ic.commitText("", 1)
             return
@@ -874,9 +1007,18 @@ class SimpleImeService : InputMethodService() {
             ic.deleteSurroundingText(1, 0)
             return
         }
-        composing = dropLastJamo(composing)
-        if (pressHistory.isNotEmpty()) {
-            pressHistory.removeAt(pressHistory.lastIndex)
+        prevComposingLength = composing.length
+        composingChosen = false
+        // 백스페이스 한 번은 마지막 키 입력 하나만 되돌립니다.
+        // 과 -> 고, 야 -> 아, 밖 -> 박, 있 -> 잇처럼 성분 하나로
+        // 줄이고, 누른 키 기록도 남은 글자 기준으로 다시 맞춥니다.
+        // 예전에는 과가 ㄱ으로, 야가 ㅇ으로 한 번에 사라졌습니다.
+        composing = HangulComposer.dropLastJamo(
+            composing, pressHistory.lastOrNull()
+        )
+        pressHistory.clear()
+        if (korean) {
+            pressHistory.addAll(HangulComposer.pressesFor(composing))
         }
         // 밑줄 조합 영역을 다시 지정한 뒤 지웁니다. 커서가 다른 곳에
         // 있어도 원래 커서 위치가 아니라 조합 중인 글자가 지워집니다.
@@ -896,22 +1038,6 @@ class SimpleImeService : InputMethodService() {
         }
     }
 
-    private fun dropLastJamo(text: String): String {
-        if (text.isEmpty()) return text
-        val last = text.last()
-        val prefix = text.dropLast(1)
-        val decomp = HangulComposer.decompose(last) ?: return prefix
-        val (cho, jung, jong) = decomp
-        return when {
-            jong.isNotEmpty() -> {
-                val split = HangulComposer.splitJongseong(jong)
-                if (split != null) prefix + HangulComposer.compose(cho, jung, split.first)
-                else prefix + HangulComposer.compose(cho, jung)
-            }
-            else -> prefix + cho
-        }
-    }
-
     // 단모음·단자음 오타와 쌍자음만 묻지 않고 고치고,
     // 맞춤법 오타는 추천 줄에서 골라야 바꿉니다.
     // ㅔ·ㅣ가 든 단어도 자동 경로를 타야 합니다. 이게 없으면
@@ -922,6 +1048,8 @@ class SimpleImeService : InputMethodService() {
     // 도달하지 못합니다. 교환 자체는 사전에 있는 후보일 때만
     // 적용되므로, 제대로 친 단어는 사전에 있으면 그대로 둡니다.
     private fun shouldAutoCorrect(word: String, presses: List<String>): Boolean {
+        // 추천 줄에서 직접 고른 후보는 자동 교정으로 되돌리지 않습니다.
+        if (composingChosen) return false
         if (word.any { it.code in 0x3131..0x3163 }) return true
         if (presses.any { it == "ㅔ" || it == "ㅣ" || it == "ㅡ" || it == "ㅜ" }) return true
         // 네 글자 이상은 확정 순간의 일반 교정(수장되며누->수정되면)
@@ -1058,7 +1186,18 @@ class SimpleImeService : InputMethodService() {
                 styleKey(this, candidate)
                 setOnClickListener {
                     vibrate()
+                    prevComposingLength = composing.length
                     composing = candidate
+                    // 직접 고른 후보는 확정 때 자동 교정으로
+                    // 되돌리지 않고, 누른 키 기록도 후보 기준으로
+                    // 맞춥니다.
+                    composingChosen = true
+                    pressHistory.clear()
+                    if (korean) {
+                        pressHistory.addAll(
+                            HangulComposer.pressesFor(composing)
+                        )
+                    }
                     currentInputConnection?.setComposingText(composing, 1)
                     refreshSuggestions()
                 }
@@ -1081,13 +1220,20 @@ class SimpleImeService : InputMethodService() {
         }
         composingStart = -1
         composingEnd = -1
+        prevComposingLength = 0
+        composingChosen = false
         pressHistory.clear()
         suggestionStrip?.removeAllViews()
     }
 
-    // 비밀번호 입력창에서는 AI 교정으로 내용을 밖으로 보내지 않습니다.
+    // 비밀번호·숫자·이메일 등 민감한 입력창에서는 AI 교정으로
+    // 내용을 밖으로 보내지 않습니다.
     private fun isSensitiveField(): Boolean {
         val type = currentInputEditorInfo?.inputType ?: return false
+        // 제안 금지 플래그가 붙은 입력창은 학습·전송 대상이 아닙니다.
+        if (type and android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0) {
+            return true
+        }
         val variation = type and android.text.InputType.TYPE_MASK_VARIATION
         val cls = type and android.text.InputType.TYPE_MASK_CLASS
         if (cls == android.text.InputType.TYPE_CLASS_NUMBER ||
@@ -1097,6 +1243,11 @@ class SimpleImeService : InputMethodService() {
         return variation == android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD ||
             variation == android.text.InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD ||
             variation == android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
+            variation == android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS ||
+            variation == android.text.InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS ||
+            variation == android.text.InputType.TYPE_TEXT_VARIATION_URI ||
+            variation == android.text.InputType.TYPE_TEXT_VARIATION_PERSON_NAME ||
+            variation == android.text.InputType.TYPE_TEXT_VARIATION_POSTAL_ADDRESS ||
             (cls == android.text.InputType.TYPE_CLASS_NUMBER &&
                 variation == android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD)
     }
@@ -1110,6 +1261,8 @@ class SimpleImeService : InputMethodService() {
         val presses = pressHistory.toList()
         pressHistory.clear()
         if (word.isEmpty()) {
+            composingChosen = false
+            prevComposingLength = 0
             ic.commitText(" ", 1)
             mainHandler.post { refreshSuggestions() }
             return
@@ -1118,7 +1271,12 @@ class SimpleImeService : InputMethodService() {
         val endpoint = prefs.getString("endpoint", "") ?: ""
         val apiKey = prefs.getString("api_key", "") ?: ""
         val model = prefs.getString("model", "") ?: ""
-        if (aiEnabled() && !isSensitiveField() && word.none { it.isDigit() } && endpoint.isNotBlank() && apiKey.isNotBlank()) {
+        // 추천 줄에서 직접 고른 후보는 AI로도 다시 바꾸지 않습니다.
+        if (!composingChosen && aiEnabled() && !isSensitiveField() &&
+            word.none { it.isDigit() } &&
+            endpoint.isNotBlank() && apiKey.isNotBlank() && model.isNotBlank() &&
+            aiInFlight.compareAndSet(false, true)
+        ) {
             // 기기 내 자동 교정(ㅔ/ㅣ 교환 등)을 먼저 적용합니다.
             // AI가 같은 단어를 돌려주면 폴백이 실행되지 않아
             // 로컬 교정이 통째로 빠지기 때문입니다.
@@ -1127,11 +1285,18 @@ class SimpleImeService : InputMethodService() {
                     word, presses, autoOnly = true, final = true
                 )
             } else word
+            composingChosen = false
+            prevComposingLength = 0
             ic.commitText("$local ", 1)
             mainHandler.post { refreshSuggestions() }
             thread {
+                try {
                 val corrected = AiCorrector.correct(local, endpoint, apiKey, model)
-                    ?: local
+                    ?.takeIf {
+                        // AI가 다른 낱말로 바꿔 쓰거나 구두점을
+                        // 덧붙인 결과는 적용하지 않습니다.
+                        TypoCorrector.isSafeAiCorrection(local, it)
+                    } ?: local
                 if (corrected != local) {
                     mainHandler.post {
                         val conn = currentInputConnection ?: return@post
@@ -1149,6 +1314,9 @@ class SimpleImeService : InputMethodService() {
                         }
                     }
                 }
+                } finally {
+                    aiInFlight.set(false)
+                }
             }
         } else {
             val committed = if (shouldAutoCorrect(word, presses)) {
@@ -1156,6 +1324,8 @@ class SimpleImeService : InputMethodService() {
                     word, presses, autoOnly = true, final = true
                 )
             } else word
+            composingChosen = false
+            prevComposingLength = 0
             ic.commitText(committed + " ", 1)
             mainHandler.post { refreshSuggestions() }
         }
@@ -1172,9 +1342,17 @@ class SimpleImeService : InputMethodService() {
         val apiKey = prefs.getString("api_key", "") ?: ""
         val model = prefs.getString("model", "") ?: ""
         // 숫자가 섞인 전체 텍스트도 AI로 보내지 않습니다.
-        if (aiEnabled() && !isSensitiveField() && before.none { it.isDigit() } && endpoint.isNotBlank() && apiKey.isNotBlank()) {
+        if (aiEnabled() && !isSensitiveField() && before.none { it.isDigit() } &&
+            endpoint.isNotBlank() && apiKey.isNotBlank() && model.isNotBlank() &&
+            aiInFlight.compareAndSet(false, true)
+        ) {
             thread {
+                try {
                 val corrected = AiCorrector.correct(before, endpoint, apiKey, model)
+                    ?.takeIf {
+                        // AI가 내용을 다시 써 버린 결과는 적용하지 않습니다.
+                        TypoCorrector.isSafeWholeTextCorrection(before, it)
+                    }
                 if (!corrected.isNullOrBlank() && corrected != before) {
                     mainHandler.post {
                         val conn = currentInputConnection ?: return@post
@@ -1190,11 +1368,13 @@ class SimpleImeService : InputMethodService() {
                         }
                     }
                 }
+                } finally {
+                    aiInFlight.set(false)
+                }
             }
         } else if (!isSensitiveField()) {
-            val corrected = before.split(" ").joinToString(" ") {
-                TypoCorrector.correct(it, fuzzyEnglish = false)
-            }
+            // 줄바꿈·탭·붙은 구두점을 지키면서 단어만 교정합니다.
+            val corrected = TypoCorrector.correctWholeTextLocal(before)
             if (corrected != before) {
                 ic.deleteSurroundingText(before.length, 0)
                 ic.commitText(corrected, 1)
@@ -1284,8 +1464,11 @@ class SimpleImeService : InputMethodService() {
         Toast.makeText(this, "음성 인식 종료", Toast.LENGTH_SHORT).show()
     }
 
-    private fun listenOnce() {
+    private fun listenOnce(showReadyToast: Boolean = true) {
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            // 켜진 상태로 남으면 다음 마이크 탭이 시작이 아니라
+            // 종료로 먹혀 두 번 눌러야 합니다.
+            voiceContinuous = false
             Toast.makeText(this, "음성 인식을 쓸 수 없습니다", Toast.LENGTH_SHORT).show()
             return
         }
@@ -1294,11 +1477,14 @@ class SimpleImeService : InputMethodService() {
         speechRecognizer = recognizer
         recognizer.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {
-                Toast.makeText(
-                    this@SimpleImeService,
-                    "말씀하세요 · 🎤나 엔터로 종료",
-                    Toast.LENGTH_SHORT
-                ).show()
+                // 연속 인식 재시작마다 토스트가 뜨지 않게 처음만 알립니다.
+                if (showReadyToast) {
+                    Toast.makeText(
+                        this@SimpleImeService,
+                        "말씀하세요 · 🎤나 엔터로 종료",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
             }
             override fun onBeginningOfSpeech() {}
             override fun onRmsChanged(rmsdB: Float) {}
@@ -1309,7 +1495,11 @@ class SimpleImeService : InputMethodService() {
                     (error == SpeechRecognizer.ERROR_NO_MATCH ||
                         error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)
                 ) {
-                    listenOnce()
+                    // 곧바로 다시 만들면 인식기가 쉴 틈 없이
+                    // 반복돼 배터리와 토스트를 낭비합니다.
+                    mainHandler.postDelayed({
+                        if (voiceContinuous) listenOnce(showReadyToast = false)
+                    }, 350)
                     return
                 }
                 voiceContinuous = false
@@ -1330,7 +1520,11 @@ class SimpleImeService : InputMethodService() {
                 if (!text.isNullOrBlank()) {
                     currentInputConnection?.commitText(text, 1)
                 }
-                if (voiceContinuous) listenOnce()
+                if (voiceContinuous) {
+                    mainHandler.postDelayed({
+                        if (voiceContinuous) listenOnce(showReadyToast = false)
+                    }, 250)
+                }
             }
             override fun onPartialResults(partialResults: Bundle?) {}
             override fun onEvent(eventType: Int, params: Bundle?) {}
@@ -1395,10 +1589,22 @@ class SimpleImeService : InputMethodService() {
             val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             val clip = clipboard.primaryClip ?: return
             if (clip.itemCount == 0) return
+            // 비밀번호 관리자 등이 민감하다고 표시한 클립은
+            // 기록에 남기지 않습니다.
+            if (Build.VERSION.SDK_INT >= 33 &&
+                clip.description.extras?.getBoolean(
+                    android.content.ClipDescription.EXTRA_IS_SENSITIVE
+                ) == true
+            ) {
+                return
+            }
             val text = clip.getItemAt(0).coerceToText(this)?.toString()
             if (text.isNullOrBlank()) return
+            // 기록 지우기 직후에는 같은 내용이 바로 되살아나지
+            // 않게 합니다. 새로 복사하면 리스너가 이 표시를 풉니다.
+            if (text == suppressedClipText) return
             val history = clipboardHistory()
-            history.remove(text)
+            history.removeAll { it == text }
             history.add(0, text)
             saveClipboardHistory(history)
         } catch (_: Exception) {
@@ -1435,6 +1641,18 @@ class SimpleImeService : InputMethodService() {
             isAllCaps = false
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
             setOnClickListener {
+                // 지금 클립보드에 있는 내용이 화면을 다시 만들 때
+                // 기록으로 되살아나지 않게 표시해 둡니다.
+                suppressedClipText = try {
+                    val clipboard = getSystemService(
+                        Context.CLIPBOARD_SERVICE
+                    ) as ClipboardManager
+                    clipboard.primaryClip?.takeIf { it.itemCount > 0 }
+                        ?.getItemAt(0)?.coerceToText(this@SimpleImeService)
+                        ?.toString()
+                } catch (_: Exception) {
+                    null
+                }
                 saveClipboardHistory(emptyList())
                 setInputView(onCreateInputView())
             }

@@ -55,6 +55,158 @@ class TypoCorrectorTest {
     }
 
     @Test
+    fun trailingJamoDoesNotBlockGeneralCorrection() {
+        // 끝 낱자를 먼저 떼어 내면 슺·숮으로 잘려 수정 후보에
+        // 도달하지 못합니다. 일반 교정을 먼저 봐야 합니다.
+        assertEquals(
+            "수정",
+            TypoCorrector.correctWithPresses(
+                "슺ㅇ", listOf("ㅅ", "ㅡ", "ㅈ", "ㅇ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "수정",
+            TypoCorrector.correctWithPresses(
+                "숮ㅇ", listOf("ㅅ", "ㅜ", "ㅈ", "ㅇ"),
+                autoOnly = true, final = true
+            )
+        )
+        // 떼어 낸 말이 사전에 있으면 그대로 자릅니다.
+        assertEquals(
+            "연결",
+            TypoCorrector.correctWithPresses(
+                "연결ㅇ",
+                listOf("ㅇ", "ㅓ", "ㅓ", "ㄴ", "ㄱ", "ㅓ", "ㅓ", "ㄹ", "ㅇ"),
+                autoOnly = true, final = true
+            )
+        )
+        // ㅓ를 한 번만 눌러 ㅕ가 빠진 경우도 끼워 넣어 고칩니다.
+        assertEquals(
+            "명령",
+            TypoCorrector.correctWithPresses(
+                "명렁",
+                listOf("ㅁ", "ㅓ", "ㅓ", "ㅇ", "ㄹ", "ㅓ", "ㅇ"),
+                autoOnly = true, final = true
+            )
+        )
+    }
+
+    @Test
+    fun adjacentVowelSwapFixesObservedTyposOnly() {
+        // ㅡ와 ㅜ는 좌우로 붙어 있어 헷갈립니다. 스정 -> 수정
+        assertEquals(
+            "수정",
+            TypoCorrector.correctWithPresses(
+                "스정", listOf("ㅅ", "ㅡ", "ㅈ", "ㅓ", "ㅇ"),
+                autoOnly = true, final = true
+            )
+        )
+        // 빠진 ㅗ를 끼워 넣어 학인 -> 확인
+        assertEquals(
+            "확인",
+            TypoCorrector.correctWithPresses(
+                "학인", listOf("ㅎ", "ㅏ", "ㄱ", "ㅇ", "ㅣ", "ㄴ"),
+                autoOnly = true, final = true
+            )
+        )
+        // 붙여 친 두 단어에 오타가 하나씩 있어도 고칩니다.
+        assertEquals(
+            "수정확인",
+            TypoCorrector.correctWithPresses(
+                "스정학인",
+                listOf("ㅅ", "ㅡ", "ㅈ", "ㅓ", "ㅇ", "ㅎ", "ㅏ", "ㄱ", "ㅇ", "ㅣ", "ㄴ"),
+                autoOnly = true, final = true
+            )
+        )
+        // 제대로 친 짧은 단어는 바뀌지 않습니다.
+        // 전화 -> 전혀, 수장 -> 수정 같은 오교정 방지.
+        assertEquals(
+            "전화",
+            TypoCorrector.correctWithPresses(
+                "전화", listOf("ㅈ", "ㅓ", "ㄴ", "ㅎ", "ㅗ", "ㅏ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "수장",
+            TypoCorrector.correctWithPresses(
+                "수장", listOf("ㅅ", "ㅜ", "ㅈ", "ㅏ", "ㅇ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "수정",
+            TypoCorrector.correctWithPresses(
+                "수정", listOf("ㅅ", "ㅜ", "ㅈ", "ㅓ", "ㅇ"),
+                autoOnly = true, final = true
+            )
+        )
+        // 기존 일반 교정도 그대로 됩니다.
+        assertEquals(
+            "관련",
+            TypoCorrector.correctWithPresses(
+                "건련", listOf("ㄱ", "ㅓ", "ㄴ", "ㄹ", "ㅓ", "ㅓ", "ㄴ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "자동으로",
+            TypoCorrector.correctWithPresses(
+                "자도으로",
+                listOf("ㅈ", "ㅏ", "ㄷ", "ㅗ", "ㅇ", "ㅡ", "ㄹ", "ㅗ"),
+                autoOnly = true, final = true
+            )
+        )
+    }
+
+    @Test
+    fun adjacentVowelStrayFixesServerCheckTypo() {
+        // ㅏ/ㅓ를 두 번 헷갈리고 낱자가 섞인 경우입니다.
+        assertEquals(
+            "서버확인에서",
+            TypoCorrector.correctWithPresses(
+                "사바허ㅏㄱ인에서",
+                listOf(
+                    "ㅅ", "ㅏ", "ㅂ", "ㅏ", "ㅎ", "ㅓ", "ㅏ", "ㄱ",
+                    "ㅇ", "ㅣ", "ㄴ", "ㅇ", "ㅔ", "ㅅ", "ㅓ"
+                ),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "서버확인",
+            TypoCorrector.correctWithPresses(
+                "사바허ㅏㄱ인",
+                listOf(
+                    "ㅅ", "ㅏ", "ㅂ", "ㅏ", "ㅎ", "ㅓ", "ㅏ", "ㄱ",
+                    "ㅇ", "ㅣ", "ㄴ"
+                ),
+                autoOnly = true, final = true
+            )
+        )
+        // 제대로 친 말은 바뀌지 않습니다.
+        assertEquals(
+            "서버확인에서",
+            TypoCorrector.correctWithPresses(
+                "서버확인에서",
+                listOf(
+                    "ㅅ", "ㅓ", "ㅂ", "ㅓ", "ㅎ", "ㅏ", "ㄱ",
+                    "ㅇ", "ㅣ", "ㄴ", "ㅇ", "ㅔ", "ㅅ", "ㅓ"
+                ),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "오라클",
+            TypoCorrector.correctWithPresses(
+                "오라클", listOf("ㅇ", "ㅗ", "ㄹ", "ㅏ", "ㅋ", "ㅡ", "ㄹ"),
+                autoOnly = true, final = true
+            )
+        )
+    }
+
+    @Test
     fun doubleConsonantReinterpretedOnlyWhenDictWord() {
         // 같은 자음 두 번은 받침+초성으로도 읽힙니다. 하꾜 -> 학교
         assertEquals(
@@ -143,5 +295,35 @@ class TypoCorrectorTest {
             )
         )
         assertFalse(TypoCorrector.isSafeWholeTextCorrection(original, "오늘\n일정"))
+    }
+
+    @Test
+    fun wholeTextLocalKeepsPunctuationAndLineBreaks() {
+        // 붙은 구두점과 줄바꿈 뒤 단어도 교정하고, 가구·네일처럼
+        // 제대로 된 말은 바꾸지 않습니다.
+        assertEquals(
+            "때문에. 가구\n안 돼!",
+            TypoCorrector.correctWholeTextLocal("때무네. 가구\n안되!")
+        )
+        assertEquals(
+            "네일 아트",
+            TypoCorrector.correctWholeTextLocal("네일 아트")
+        )
+        // 구두점 앞 빈칸만 지우고 마침표는 남깁니다.
+        assertEquals("안녕.", TypoCorrector.fixAccidentalPunct("안녕 ."))
+        assertEquals(
+            "에 다음",
+            TypoCorrector.fixAccidentalPunct("에?다음")
+        )
+    }
+
+    @Test
+    fun aiSpacingOnlyCorrectionIsSafe() {
+        // 띄어쓰기만 고친 결과는 자모 거리 0이라 예전 검사에서
+        // 버려졌습니다.
+        assertTrue(TypoCorrector.isSafeAiCorrection("할수", "할 수"))
+        assertTrue(TypoCorrector.isSafeAiCorrection("것같아", "것 같아"))
+        // 다른 낱말로 바꾸는 것은 여전히 거부합니다.
+        assertFalse(TypoCorrector.isSafeAiCorrection("개발중인데", "개발자인데"))
     }
 }

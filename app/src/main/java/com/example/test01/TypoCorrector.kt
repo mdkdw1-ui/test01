@@ -368,6 +368,10 @@ fun isSafeAiCorrection(original: String, corrected: String): Boolean {
         if (c in punct && !original.contains(c)) return false
     }
     if (corrected.count { it == ' ' } > original.count { it == ' ' } + 1) return false
+    // 띄어쓰기만 고친 경우입니다. 자모 거리로는 0이라 아래
+    // 거리 1 조건에 걸려 버려지므로 따로 인정합니다.
+    // 예: 할수 -> 할 수, 것같아 -> 것 같아
+    if (corrected.replace(" ", "") == original.replace(" ", "")) return true
     // 한 글자 낱말은 AI가 건드리지 않습니다. (나, 중, 더 같은 정상 단어)
     if (original.length <= 1) return false
     // 자모 편집 거리가 1인 경우만 인정합니다. 받침 하나, 모음 하나 수준의
@@ -396,14 +400,18 @@ private fun levenshteinAtMost(a: String, b: String, maxDist: Int): Int {
     if (kotlin.math.abs(a.length - b.length) > maxDist) return maxDist + 1
     val n = a.length
     val m = b.length
-    var prev = IntArray(m + 1) { it }
-    var cur = IntArray(m + 1)
+    // 띠(band) 밖 칸을 maxDist + 1로 채워 두지 않으면 이전 행의
+    // 옛 값이 남아 거리가 실제보다 작게 나옵니다.
+    // 예: "aa"와 "aaaa"의 거리 2가 1로 계산됐습니다.
+    var prev = IntArray(m + 1) { maxDist + 1 }
+    var cur = IntArray(m + 1) { maxDist + 1 }
+    for (j in 0..minOf(m, maxDist)) prev[j] = j
     for (i in 1..n) {
-        cur[0] = i
+        cur.fill(maxDist + 1)
+        if (i <= maxDist) cur[0] = i
         var rowMin = cur[0]
         val from = maxOf(1, i - maxDist)
         val to = minOf(m, i + maxDist)
-        if (from > 1) cur[from - 1] = maxDist + 1
         for (j in from..to) {
             val cost = if (a[i - 1] == b[j - 1]) 0 else 1
             val v = minOf(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost)
@@ -426,8 +434,43 @@ fun completions(prefix: String): List<String> {
 
 fun fixAccidentalPunct(text: String): String {
     // 문장 중간에 잘못 찍힌 구두점을 스페이스로 바꿉니다.
+    // 구두점 앞의 빈칸은 지우되 구두점 자체는 남깁니다.
+    // 예전에는 "안녕 ."가 "안녕 "가 되어 마침표가 사라졌습니다.
     return text.replace(Regex("([가-힣])[.,!?;:]([가-힣])"), "$1 $2")
-        .replace(Regex(" ([.,!?;:])"), " ")
+        .replace(Regex(" ([.,!?;:])"), "$1")
+}
+
+// 맞춤법 사전에 오타로 들어 있지만 그 자체로 제대로 된 말이라
+// 전체 교정에서 자동으로 바꾸면 안 되는 단어입니다.
+// 예: 가구(가구) -> 가고, 네일(손톱) -> 내일
+private val protectedValidWords = setOf("가구", "네일", "노아")
+
+/**
+ * 전체 텍스트를 기기 안에서만 교정합니다.
+ * 줄바꿈·탭과 단어에 붙은 구두점을 그대로 두고 단어만 봅니다.
+ * 예전에는 공백으로만 나눠 "때무네."나 줄바꿈 뒤 단어를
+ * 사전에서 찾지 못했습니다. 영어 단어는 작은 사전에서
+ * 가깝다는 이유만으로 바꾸지 않습니다(fuzzyEnglish = false).
+ */
+fun correctWholeTextLocal(text: String): String {
+    val punctFixed = fixAccidentalPunct(text)
+    return Regex("\\S+").replace(punctFixed) { match ->
+        val token = match.value
+        val lead = token.takeWhile { it in ".,!?;:()[]{}\"'“”‘’" }.length
+        val trail = token.takeLastWhile { it in ".,!?;:()[]{}\"'“”‘’" }.length
+        if (lead + trail >= token.length) {
+            token
+        } else {
+            val core = token.substring(lead, token.length - trail)
+            if (core in protectedValidWords) {
+                token
+            } else {
+                token.substring(0, lead) +
+                    correct(core, fuzzyEnglish = false) +
+                    token.substring(token.length - trail)
+            }
+        }
+    }
 }
 
 private fun composePresses(presses: List<String>): String {
@@ -552,6 +595,11 @@ fun correctWithPresses(
     // 옆 키 후보는 맞춤법 교정에 가까우므로, 자동 경로에서는
     // 단자모처럼 이상한 글자가 사라지는 경우에만 씁니다.
     if (autoOnly) {
+        // 확정 교정 전체가 40ms를 넘지 않게 마감 시간을 하나로
+        // 공유합니다. 예전에는 옆 모음 교환 후보마다 일반 교정이
+        // 새 40ms를 받아, 후보가 많으면 스페이스 한 번에 수백 ms가
+        // 걸릴 수 있었습니다.
+        val deadline = System.currentTimeMillis() + 40
         if (best != null && best in koDict) return best
         // ㅔ와 ㅣ는 위아래로, ㅡ와 ㅜ는 좌우로 붙어 있어 자주
         // 헷갈립니다. 이 두 쌍만 자동 경로에서 허용하되, 바꾼
@@ -589,9 +637,11 @@ fun correctWithPresses(
             // 때만 인정합니다. 조사만 붙은 후보(자동로 같은 것)는
             // 원래 단어의 일반 교정(자동으로)을 가릴 수 있어
             // 여기서는 인정하지 않습니다.
-            if (final && word.length >= 4) {
+            if (final && word.length >= 4 &&
+                System.currentTimeMillis() <= deadline
+            ) {
                 val chained = generalFinalCorrection(
-                    candidate, candidatePresses
+                    candidate, candidatePresses, deadline
                 )
                 if (chained != candidate &&
                     (chained in koDict || isSegmentedDictWord(chained))
@@ -652,7 +702,7 @@ fun correctWithPresses(
         // 일반 로직으로 고칩니다. 예: 수장되며누 -> 수정되면,
         // 갗ㅇ느갓도 -> 같은것도
         if (final) {
-            val general = generalFinalCorrection(word, presses)
+            val general = generalFinalCorrection(word, presses, deadline)
             if (general != word) return general
             // 일반 교정 후보가 없을 때만 끝 낱자를 떼어 냅니다.
             // 예: 사전에 없는 말 뒤에 낱자가 붙은 경우
@@ -929,7 +979,11 @@ private fun reinterpretDoubleConsonant(
  *     수장되며누 -> 수정되면 (ㅏ->ㅓ, 끝 ㅜ 빼기)
  *     여행으누 -> 여행은 (끝 ㅜ 빼기, 여행+은)
  */
-private fun generalFinalCorrection(word: String, presses: List<String>): String {
+private fun generalFinalCorrection(
+    word: String,
+    presses: List<String>,
+    deadline: Long = System.currentTimeMillis() + 40
+): String {
     if (word.length < 2 || word in koDict) return word
     if (isSegmentedDictWord(word) || isParticleSegmentedWord(word)) {
         return word
@@ -944,7 +998,6 @@ private fun generalFinalCorrection(word: String, presses: List<String>): String 
     val maxDepth = if (isWeird(word)) 3 else 2
     var frontier: List<Pair<List<String>, Int>> = listOf(presses to 0)
     val seen = mutableSetOf(presses)
-    val deadline = System.currentTimeMillis() + 40
     var deadlineChecks = 0
     for (depth in 1..maxDepth) {
         // 교정 계산이 키 눌림을 먹지 않게 시간과 후보 수를 제한합니다.

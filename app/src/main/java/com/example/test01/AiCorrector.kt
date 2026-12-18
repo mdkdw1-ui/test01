@@ -14,12 +14,23 @@ object AiCorrector {
     var lastError: String = ""
 
     fun correct(text: String, endpoint: String, apiKey: String, model: String): String? {
-        if (text.isBlank() || endpoint.isBlank() || apiKey.isBlank()) {
-            lastError = "엔드포인트/키가 비어 있습니다"
+        if (text.isBlank() || endpoint.isBlank() || apiKey.isBlank() ||
+            model.isBlank()
+        ) {
+            lastError = "엔드포인트/모델/키가 비어 있습니다"
             return null
         }
         return try {
             val url = URL(endpoint.trim())
+            // API 키를 평문 HTTP로 보내지 않습니다. 같은 기기의
+            // 로컬 서버(localhost)만 예외로 둡니다.
+            val host = url.host.lowercase()
+            if (url.protocol != "https" &&
+                host != "localhost" && host != "127.0.0.1" && host != "::1"
+            ) {
+                lastError = "HTTPS 엔드포인트만 사용할 수 있습니다"
+                return null
+            }
             val conn = url.openConnection() as HttpURLConnection
             conn.requestMethod = "POST"
             conn.setRequestProperty("Content-Type", "application/json")
@@ -54,9 +65,14 @@ object AiCorrector {
             val code = conn.responseCode
             if (code !in 200..299) {
                 val err = try {
-                    BufferedReader(
-                        InputStreamReader(conn.errorStream, Charsets.UTF_8)
-                    ).use { it.readText() }
+                    val stream = conn.errorStream
+                    if (stream == null) {
+                        ""
+                    } else {
+                        BufferedReader(
+                            InputStreamReader(stream, Charsets.UTF_8)
+                        ).use { readCapped(it) }
+                    }
                 } catch (_: Exception) {
                     ""
                 }
@@ -66,7 +82,7 @@ object AiCorrector {
 
             val resp = BufferedReader(
                 InputStreamReader(conn.inputStream, Charsets.UTF_8)
-            ).use { it.readText() }
+            ).use { readCapped(it) }
             val json = JSONObject(resp)
             val out = json.getJSONArray("choices")
                 .getJSONObject(0)
@@ -85,5 +101,17 @@ object AiCorrector {
             lastError = "${e.javaClass.simpleName}: ${e.message}"
             null
         }
+    }
+
+    /** 응답이 비정상적으로 커도 메모리를 다 쓰지 않게 상한을 둡니다. */
+    private fun readCapped(reader: BufferedReader): String {
+        val sb = StringBuilder()
+        val buf = CharArray(4096)
+        while (sb.length < 65536) {
+            val read = reader.read(buf)
+            if (read < 0) break
+            sb.append(buf, 0, minOf(read, 65536 - sb.length))
+        }
+        return sb.toString()
     }
 }

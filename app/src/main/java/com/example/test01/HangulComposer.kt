@@ -63,6 +63,29 @@ object HangulComposer {
         "ㄱ" to "ㄲ", "ㄷ" to "ㄸ", "ㅂ" to "ㅃ", "ㅅ" to "ㅆ", "ㅈ" to "ㅉ"
     )
 
+    // 백스페이스 한 번은 마지막 키 입력 하나만 되돌립니다.
+    // 복합모음·이중모음은 첫 성분으로, 겹받침·쌍받침은 첫 자음으로
+    // 줄입니다. 예: 과 -> 고, 야 -> 아, 밖 -> 박, 있 -> 잇
+    // SPLIT_JONGSEONG에 ㄲ·ㅆ을 넣으면 밖 + ㅔ가 박게가 되어
+    // 밖에로 다시 읽는 교정이 깨지므로, 백스페이스 전용 표를 따로 둡니다.
+    private val SPLIT_VOWEL = mapOf(
+        "ㅘ" to ("ㅗ" to "ㅏ"), "ㅙ" to ("ㅗ" to "ㅐ"),
+        "ㅚ" to ("ㅗ" to "ㅣ"), "ㅝ" to ("ㅜ" to "ㅓ"),
+        "ㅞ" to ("ㅜ" to "ㅔ"), "ㅟ" to ("ㅜ" to "ㅣ"),
+        "ㅢ" to ("ㅡ" to "ㅣ"), "ㅑ" to ("ㅏ" to "ㅏ"),
+        "ㅒ" to ("ㅐ" to "ㅐ"), "ㅕ" to ("ㅓ" to "ㅓ"),
+        "ㅖ" to ("ㅔ" to "ㅔ"), "ㅛ" to ("ㅗ" to "ㅗ"),
+        "ㅠ" to ("ㅜ" to "ㅜ")
+    )
+
+    private val SPLIT_JONGSEONG_FOR_BACKSPACE = SPLIT_JONGSEONG + mapOf(
+        "ㄲ" to ("ㄱ" to "ㄱ"),
+        "ㅆ" to ("ㅅ" to "ㅅ")
+    )
+
+    private val SINGLE_OF_DOUBLE = DOUBLE_CONSONANTS.entries
+        .associate { (single, double) -> double to single }
+
     fun isConsonant(c: Char): Boolean = CHOSEONG.contains(c)
     fun isVowel(c: Char): Boolean = JUNGSEONG.contains(c)
     fun canBeJongseong(c: Char): Boolean = JONGSEONG.contains(c)
@@ -158,5 +181,94 @@ object HangulComposer {
             if (combined != null) return prefix + combined
         }
         return current + c
+    }
+
+    /**
+     * 조합 문자열에서 마지막 키 입력 하나를 되돌립니다.
+     * lastPress가 합쳐진 글자 자체(시프트로 친 ㄲ·ㅒ 등)와 같으면
+     * 그 키 한 번을 통째로 지우고, 아니면 성분 하나로 줄입니다.
+     * 예: 과(ㅏ) -> 고, 야(ㅏ) -> 아, 얘(ㅒ) -> ㅇ, 밖(ㄱ) -> 박
+     */
+    fun dropLastJamo(text: String, lastPress: String? = null): String {
+        if (text.isEmpty()) return text
+        val last = text.last()
+        val prefix = text.dropLast(1)
+        val decomp = decompose(last)
+        if (decomp != null) {
+            val (cho, jung, jong) = decomp
+            if (jong.isNotEmpty()) {
+                val split = SPLIT_JONGSEONG_FOR_BACKSPACE[jong]
+                return if (split != null && lastPress != jong) {
+                    prefix + compose(cho, jung, split.first)
+                } else {
+                    prefix + compose(cho, jung)
+                }
+            }
+            val vowelSplit = SPLIT_VOWEL[jung]
+            return if (vowelSplit != null && lastPress != jung) {
+                prefix + compose(cho, vowelSplit.first)
+            } else {
+                prefix + cho
+            }
+        }
+        val lastStr = last.toString()
+        val vowelSplit = SPLIT_VOWEL[lastStr]
+        if (vowelSplit != null && lastPress != lastStr) {
+            return prefix + vowelSplit.first
+        }
+        val single = SINGLE_OF_DOUBLE[lastStr]
+        if (single != null && lastPress != lastStr) {
+            return prefix + single
+        }
+        return prefix
+    }
+
+    /**
+     * 완성된 문자열을 이 키보드의 키 입력 기록으로 되돌립니다.
+     * 추천 후보를 골랐거나 자동 교정으로 글자가 바뀐 뒤에도
+     * 누른 키 기록이 지금 글자와 어긋나지 않게 맞출 때 씁니다.
+     * 예: 수정 -> ㅅㅜㅈㅓㅇ, 과 -> ㄱㅗㅏ, 야 -> ㅇㅏㅏ
+     */
+    fun pressesFor(text: String): List<String> {
+        val presses = mutableListOf<String>()
+        for (ch in text) {
+            val decomp = decompose(ch)
+            if (decomp != null) {
+                val (cho, jung, jong) = decomp
+                presses.add(cho)
+                val vowelSplit = SPLIT_VOWEL[jung]
+                if (vowelSplit != null) {
+                    presses.add(vowelSplit.first)
+                    presses.add(vowelSplit.second)
+                } else {
+                    presses.add(jung)
+                }
+                if (jong.isNotEmpty()) {
+                    val jongSplit = SPLIT_JONGSEONG_FOR_BACKSPACE[jong]
+                    if (jongSplit != null) {
+                        presses.add(jongSplit.first)
+                        presses.add(jongSplit.second)
+                    } else {
+                        presses.add(jong)
+                    }
+                }
+            } else {
+                val chStr = ch.toString()
+                val vowelSplit = SPLIT_VOWEL[chStr]
+                val single = SINGLE_OF_DOUBLE[chStr]
+                when {
+                    vowelSplit != null -> {
+                        presses.add(vowelSplit.first)
+                        presses.add(vowelSplit.second)
+                    }
+                    single != null -> {
+                        presses.add(single)
+                        presses.add(single)
+                    }
+                    else -> presses.add(chStr)
+                }
+            }
+        }
+        return presses
     }
 }
