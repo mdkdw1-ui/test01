@@ -60,6 +60,13 @@ jvmTarget = "17"
 }
 }
 
+tasks.withType<Test> {
+testLogging {
+events("failed")
+exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+}
+}
+
 dependencies {
 implementation("androidx.core:core-ktx:1.12.0")
 implementation("androidx.activity:activity-ktx:1.8.2")

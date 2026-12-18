@@ -534,6 +534,9 @@ fun correctWithPresses(
         // 않으므로 이상하게 바뀔 일이 없습니다.
         if (presses.size >= 2) {
             for (i in presses.indices) {
+                // 입력 중에는 끝 낱자를 빼거나 바꾸지 않습니다.
+                // 연결ㅇ 뒤에 ㅣ가 붙어 연결이가 될 수 있습니다.
+                if (!final && i == presses.lastIndex) continue
                 val removed = presses.toMutableList().apply { removeAt(i) }
                 val candidate = composePresses(removed)
                 if (candidate != word && candidate in koDict &&
@@ -543,6 +546,7 @@ fun correctWithPresses(
                 }
             }
             for (i in presses.indices) {
+                if (!final && i == presses.lastIndex) continue
                 val pos = keyPositions[presses[i]] ?: continue
                 for ((key, other) in keyPositions) {
                     if (key == presses[i]) continue
@@ -617,6 +621,13 @@ fun correctWithPresses(
             // 예: 해졸래 -> 해줄래
             "ㅗ" to listOf("ㅡ", "ㅜ")
         )
+        // 붙여 친 두 단어에 오타가 하나씩 있는 경우의 후보입니다.
+        // 예: 스정학인 -> (ㅡ를 ㅜ로) 수정학인 -> (ㅗ 끼워 넣기) 수정확인
+        // 후보마다 일반 교정을 바로 돌리면 앞 후보가 40ms를 다
+        // 써서 정답 후보까지 도달하지 못합니다. 사전 단어와 겹치는
+        // 부분이 긴 후보부터 봅니다(수정학인은 수정이 사전에 있음).
+        val chainedCandidates =
+            mutableListOf<Triple<Int, String, List<String>>>()
         for (i in presses.indices) {
           for (swap in adjacentVowelSwap[presses[i]].orEmpty()) {
             val candidatePresses = presses.toMutableList()
@@ -628,28 +639,38 @@ fun correctWithPresses(
             ) {
                 return candidate
             }
-            // 붙여 친 두 단어에 오타가 하나씩 있는 경우입니다.
-            // 예: 스정학인 -> (ㅡ를 ㅜ로) 수정학인 -> (ㅗ 끼워 넣기)
-            // 수정확인. 일반 교정을 처음부터 두 번 조합하면
-            // 후보가 많아져 40ms 제한에 걸릴 수 있어, 옆 모음
-            // 교환을 먼저 하고 나머지를 일반 교정으로 봅니다.
-            // 결과가 사전 단어이거나 사전 단어 두 개로 나뉠
-            // 때만 인정합니다. 조사만 붙은 후보(자동로 같은 것)는
-            // 원래 단어의 일반 교정(자동으로)을 가릴 수 있어
-            // 여기서는 인정하지 않습니다.
-            if (final && word.length >= 4 &&
-                System.currentTimeMillis() <= deadline
-            ) {
-                val chained = generalFinalCorrection(
-                    candidate, candidatePresses, deadline
-                )
-                if (chained != candidate &&
-                    (chained in koDict || isSegmentedDictWord(chained))
-                ) {
-                    return chained
+            if (final && word.length >= 4) {
+                var score = 0
+                for (len in 2 until candidate.length) {
+                    if (candidate.substring(0, len) in koDict) {
+                        score = maxOf(score, len)
+                    }
+                    if (candidate.substring(candidate.length - len) in koDict) {
+                        score = maxOf(score, len)
+                    }
                 }
+                chainedCandidates.add(
+                    Triple(score, candidate, candidatePresses.toList())
+                )
             }
           }
+        }
+        for ((_, candidate, candidatePresses) in
+            chainedCandidates.sortedByDescending { it.first }
+        ) {
+            if (System.currentTimeMillis() > deadline) break
+            // 결과가 사전 단어이거나 사전 단어 두 개로 나뉠 때만
+            // 인정합니다. 조사만 붙은 후보(자동로 같은 것)는 원래
+            // 단어의 일반 교정(자동으로)을 가릴 수 있어 여기서는
+            // 인정하지 않습니다.
+            val chained = generalFinalCorrection(
+                candidate, candidatePresses, deadline
+            )
+            if (chained != candidate &&
+                (chained in koDict || isSegmentedDictWord(chained))
+            ) {
+                return chained
+            }
         }
         // 짧은 말은 옆 모음을 두 번 헷갈릴 수 있습니다.
         // 예: 그븐 -> 구분 (ㅡ를 ㅜ로 두 번). 후보가 하나로
