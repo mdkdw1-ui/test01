@@ -393,6 +393,183 @@ class TypoCorrectorTest {
     }
 
     @Test
+    fun conversationTypos200() {
+        // 2026-12-19~20 대화 오타입니다.
+        // ㅏ와 ㅣ는 붙은 키입니다.
+        assertEquals(
+            "시인성",
+            TypoCorrector.correctWithPresses(
+                "시안성", listOf("ㅅ", "ㅣ", "ㅇ", "ㅏ", "ㄴ", "ㅅ", "ㅓ", "ㅇ"),
+                autoOnly = true, final = true
+            )
+        )
+        // 빠진 ㅣ를 끼워 넣으면 사전 단어가 됩니다.
+        assertEquals(
+            "업그레이드",
+            TypoCorrector.correctWithPresses(
+                "업그렝드",
+                listOf("ㅇ", "ㅓ", "ㅂ", "ㄱ", "ㅡ", "ㄹ", "ㅔ", "ㅇ", "ㄷ", "ㅡ"),
+                autoOnly = true, final = true
+            )
+        )
+        // 세 글자 말에서 받침 한 키만 옆 키를 눌렀습니다.
+        assertEquals(
+            "통합앱",
+            TypoCorrector.correctWithPresses(
+                "통핮앱",
+                listOf("ㅌ", "ㅗ", "ㅇ", "ㅎ", "ㅏ", "ㅈ", "ㅇ", "ㅐ", "ㅂ"),
+                autoOnly = true, final = true
+            )
+        )
+        // 의존명사 수 띄어쓰기는 확정 순간에 고칩니다.
+        assertEquals(
+            "있을 수",
+            TypoCorrector.correctWithPresses(
+                "있을수",
+                listOf("ㅇ", "ㅣ", "ㅅ", "ㅅ", "ㅇ", "ㅡ", "ㄹ", "ㅅ", "ㅜ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "할 수",
+            TypoCorrector.correctWithPresses(
+                "할수", listOf("ㅎ", "ㅏ", "ㄹ", "ㅅ", "ㅜ"),
+                autoOnly = true, final = true
+            )
+        )
+        // 빠진 ㅜ를 끼워 넣으면 사전 단어가 됩니다.
+        assertEquals(
+            "수정",
+            TypoCorrector.correctWithPresses(
+                "ㅅ정", listOf("ㅅ", "ㅈ", "ㅓ", "ㅇ"),
+                autoOnly = true, final = true
+            )
+        )
+        // 같은 자음 두 번의 다른 해석 + 한 글자 부사 띄어쓰기.
+        assertEquals(
+            "작게",
+            TypoCorrector.correctWithPresses(
+                "자께", listOf("ㅈ", "ㅏ", "ㄱ", "ㄱ", "ㅔ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "더 작게",
+            TypoCorrector.correctWithPresses(
+                "더자께", listOf("ㄷ", "ㅓ", "ㅈ", "ㅏ", "ㄱ", "ㄱ", "ㅔ"),
+                autoOnly = true, final = true
+            )
+        )
+        // 며누는 정상 어미가 아니라 면 조건형으로 확정합니다.
+        assertEquals(
+            "빨랐으면",
+            TypoCorrector.correctWithPresses(
+                "빨랐으며누",
+                listOf(
+                    "ㅂ", "ㅂ", "ㅏ", "ㄹ", "ㄹ", "ㅏ", "ㅅ", "ㅅ",
+                    "ㅇ", "ㅡ", "ㅁ", "ㅓ", "ㅓ", "ㄴ", "ㅜ"
+                ),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "하면",
+            TypoCorrector.correctWithPresses(
+                "하며누", listOf("ㅎ", "ㅏ", "ㅁ", "ㅓ", "ㅓ", "ㄴ", "ㅜ"),
+                autoOnly = true, final = true
+            )
+        )
+        // 며누를 고친 뒤에도 일반 교정이 이어집니다.
+        assertEquals(
+            "수정되면",
+            TypoCorrector.correctWithPresses(
+                "수장되며누",
+                listOf(
+                    "ㅅ", "ㅜ", "ㅈ", "ㅏ", "ㅇ", "ㄷ", "ㅗ", "ㅣ",
+                    "ㅁ", "ㅓ", "ㅓ", "ㄴ", "ㅜ"
+                ),
+                autoOnly = true, final = true
+            )
+        )
+        // 제대로 친 말은 바뀌지 않습니다. 차이는·속도가·
+        // 재미만·거기로는 그 자체로 맞는 말이라 맥락 없이
+        // 찾으면·속도만·소리로로 바꿀 수 없습니다.
+        // 낭도 난·낮·밤 중 어느 쪽인지 맥락이 필요합니다.
+        assertEquals(
+            "차이는",
+            TypoCorrector.correctWithPresses(
+                "차이는", listOf("ㅊ", "ㅏ", "ㅇ", "ㅣ", "ㄴ", "ㅡ", "ㄴ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "속도가",
+            TypoCorrector.correctWithPresses(
+                "속도가", listOf("ㅅ", "ㅗ", "ㄱ", "ㄷ", "ㅗ", "ㄱ", "ㅏ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "재미만",
+            TypoCorrector.correctWithPresses(
+                "재미만", listOf("ㅈ", "ㅐ", "ㅁ", "ㅣ", "ㅁ", "ㅏ", "ㄴ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "거기로",
+            TypoCorrector.correctWithPresses(
+                "거기로", listOf("ㄱ", "ㅓ", "ㄱ", "ㅣ", "ㄹ", "ㅗ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "낭",
+            TypoCorrector.correctWithPresses(
+                "낭", listOf("ㄴ", "ㅏ", "ㅇ"),
+                autoOnly = true, final = true
+            )
+        )
+        // 수가 명사의 일부인 말과 제대로 친 합성어는 그대로 둡니다.
+        assertEquals(
+            "실수",
+            TypoCorrector.correctWithPresses(
+                "실수", listOf("ㅅ", "ㅣ", "ㄹ", "ㅅ", "ㅜ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "필수",
+            TypoCorrector.correctWithPresses(
+                "필수", listOf("ㅍ", "ㅣ", "ㄹ", "ㅅ", "ㅜ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "더하기",
+            TypoCorrector.correctWithPresses(
+                "더하기", listOf("ㄷ", "ㅓ", "ㅎ", "ㅏ", "ㄱ", "ㅣ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "시인성",
+            TypoCorrector.correctWithPresses(
+                "시인성", listOf("ㅅ", "ㅣ", "ㅇ", "ㅣ", "ㄴ", "ㅅ", "ㅓ", "ㅇ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "통합앱",
+            TypoCorrector.correctWithPresses(
+                "통합앱",
+                listOf("ㅌ", "ㅗ", "ㅇ", "ㅎ", "ㅏ", "ㅂ", "ㅇ", "ㅐ", "ㅂ"),
+                autoOnly = true, final = true
+            )
+        )
+    }
+
+    @Test
     fun aiSpacingOnlyCorrectionIsSafe() {
         // 띄어쓰기만 고친 결과는 자모 거리 0이라 예전 검사에서
         // 버려졌습니다.

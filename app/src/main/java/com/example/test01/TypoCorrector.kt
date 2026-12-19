@@ -44,6 +44,9 @@ private val koReplacements: List<Pair<String, String>> = listOf(
 "갔읍니다" to "갔습니다", "왔읍니다" to "왔습니다",
 "읍니다" to "습니다", "읍니다" to "습니다",
 "할수" to "할 수", "될수" to "될 수", "볼수" to "볼 수",
+"있을수" to "있을 수", "없을수" to "없을 수", "먹을수" to "먹을 수",
+"만들수" to "만들 수", "갈수" to "갈 수", "올수" to "올 수",
+"줄수" to "줄 수", "쓸수" to "쓸 수", "알수" to "알 수",
 "것같" to "것 같", "거같" to "거 같",
 "수있" to "수 있", "수없" to "수 없",
 "데로" to "대로", "대루" to "대로",
@@ -310,7 +313,15 @@ private val koDict: Set<String> by lazy {
         // 실제·전체·세계·대로·이제)와 겹치는 제대로 된 말이라
         // 보호용으로 함께 넣습니다.
         "노래", "플레이", "재생", "액기스", "엑기스", "틀어줘",
-        "근대", "네일", "실재", "전채", "세개", "데로", "이재"
+        "근대", "네일", "실재", "전채", "세개", "데로", "이재",
+        // 자주 쓰는 말입니다. 사전에 있어야 시안성 -> 시인성,
+        // 업그렝드 -> 업그레이드, 통핮앱 -> 통합앱 후보를
+        // 인정하고 제대로 친 말도 바뀌지 않게 보호됩니다.
+        // 시안은 제대로 된 말이라 보호용으로 함께 넣습니다.
+        // 더는 더작게처럼 한 글자 부사가 붙은 말을 나눠
+        // 볼 수 있게 넣습니다.
+        "시인성", "시인", "시안", "업그레이드", "통합", "앱", "통합앱",
+        "매치", "속도", "찾으면", "빨랐으면", "더"
     ))
     words
 }
@@ -585,6 +596,16 @@ fun correctWithPresses(
             }
         }
     }
+    // 의존명사 수 띄어쓰기는 맞춤법이 아니라 띄어쓰기라
+    // 확정 순간에 자동으로 고칩니다. 예: 있을수 -> 있을 수
+    // 있을+수로 나눠져 아래 보호 검사에 걸리기 전에 봅니다.
+    // 실수·필수·선수처럼 수가 명사의 일부인 말은 목록에
+    // 없어 건드리지 않습니다.
+    if (autoOnly && final) {
+        for ((wrong, right) in koReplacements) {
+            if (word == wrong && right.endsWith(" 수")) return right
+        }
+    }
     // 사전 단어, 사전 단어 두 개를 붙여 친 말(수정확인),
     // 사전 단어+조사(여행은)는 제대로 친 말로 보고 그대로 둡니다.
     if (presses.size < 2 || word in koDict ||
@@ -638,10 +659,12 @@ fun correctWithPresses(
             // 예: 노레 -> 노래. 바꾼 단어가 사전에 있을 때만
             // 적용하고, 근대·네일처럼 제대로 된 말은 사전에
             // 넣어 보호합니다.
-            "ㅔ" to listOf("ㅣ", "ㅐ"), "ㅣ" to listOf("ㅔ"),
+            "ㅔ" to listOf("ㅣ", "ㅐ"), "ㅣ" to listOf("ㅔ", "ㅏ"),
             "ㅐ" to listOf("ㅔ"),
             "ㅡ" to listOf("ㅜ", "ㅏ", "ㅗ"), "ㅜ" to listOf("ㅡ", "ㅗ"),
-            "ㅏ" to listOf("ㅓ", "ㅡ"), "ㅓ" to listOf("ㅏ"),
+            // ㅏ와 ㅣ도 나란히 붙은 키입니다. 예: 시안성 -> 시인성
+            // 두 글자 말은 narrowVowelSwap에 없어 제외됩니다.
+            "ㅏ" to listOf("ㅓ", "ㅡ", "ㅣ"), "ㅓ" to listOf("ㅏ"),
             // ㅗ와 ㅜ도 대각선으로 붙어 있어 헷갈립니다.
             // 예: 해졸래 -> 해줄래
             "ㅗ" to listOf("ㅡ", "ㅜ")
@@ -746,7 +769,14 @@ fun correctWithPresses(
         // 해석으로 다시 봅니다. 예: 하꾜(ㅎㅏㄱㄱㅛ) -> 학교
         if (final) {
             val reinterpreted = reinterpretDoubleConsonant(word, presses)
-            if (reinterpreted != word) return reinterpreted
+            if (reinterpreted != word) return adverbSpacing(reinterpreted)
+        }
+        // 며누는 정상 어미가 아닙니다. 면을 치다 모음 키가
+        // 더 눌린 것으로 보고 조건형으로 확정합니다.
+        // 예: 빨랐으며누 -> 빨랐으면, 하며누 -> 하면
+        if (final) {
+            val myeonu = myeonuCorrection(word, deadline)
+            if (myeonu != word) return myeonu
         }
         // 확정 순간에만, 모음 키 하나가 빠진 경우를 먼저 봅니다.
         // 긴 말은 일반 교정 후보가 많아져 40ms 제한에 걸릴 수
@@ -824,6 +854,10 @@ private fun singleVowelInsertCorrection(
     word: String,
     presses: List<String>
 ): String {
+    // 한 글자 말은 맥락 없이 고치지 않습니다.
+    // 예: 낭 뒤에 ㅣ를 넣으면 나이가 되지만, 난·낮·밤 중
+    // 어느 쪽인지 알 수 없어 그대로 둡니다.
+    if (word.length < 2) return word
     val found = mutableSetOf<String>()
     for (i in 1..presses.size) {
         for (key in listOf("ㅏ", "ㅓ", "ㅗ", "ㅜ", "ㅡ", "ㅣ")) {
@@ -863,7 +897,10 @@ private fun strayJamoTrimmed(word: String): String? {
 /** 후보가 사전 단어 두 개로 나뉘는지 봅니다. 예: 같은+것도, 수정+되면 */
 private fun isSegmentedDictWord(candidate: String): Boolean {
     // 뒤쪽이 한 글자여도 봅니다. 예: 서버+쪽
-    for (i in 2 until candidate.length) {
+    // 앞쪽이 한 글자 부사여도 봅니다. 예: 더+작게
+    // 뒤쪽이 한 글자뿐이면 앞쪽은 두 글자 이상이어야 합니다.
+    for (i in 1 until candidate.length) {
+        if (i == 1 && candidate.length - i < 2) continue
         if (candidate.substring(0, i) in koDict &&
             candidate.substring(i) in koDict
         ) {
@@ -1049,6 +1086,46 @@ private fun reinterpretDoubleConsonant(
         }
     }
     return if (found.size == 1) found.first() else word
+}
+
+/**
+ * 더·안·못 같은 한 글자 부사가 붙어 친 말을 띄어 씁니다.
+ * 교정으로 바뀐 말에만 쓰므로 더하기처럼 제대로 친
+ * 합성어는 건드리지 않습니다. 예: 더작게 -> 더 작게
+ */
+private fun adverbSpacing(candidate: String): String {
+    if (candidate in koDict) return candidate
+    for (prefix in listOf("더", "안", "못")) {
+        if (candidate.startsWith(prefix) &&
+            candidate.length > prefix.length + 1
+        ) {
+            val rest = candidate.substring(prefix.length)
+            if (rest in koDict) return "$prefix $rest"
+        }
+    }
+    return candidate
+}
+
+/**
+ * 며누로 끝나는 입력을 면 조건형으로 고칩니다.
+ * 예: 빨랐으며누 -> 빨랐으면, 하며누 -> 하면,
+ *     수장되며누 -> (수장되면) -> 수정되면
+ * 바꾼 말이 사전에 없으면 일반 교정을 한 번 더 보고,
+ * 그래도 없으면 며누 자체가 정상 어미가 아니므로
+ * 조건형으로 확정합니다.
+ */
+private fun myeonuCorrection(word: String, deadline: Long): String {
+    if (word.length < 3 || !word.endsWith("며누")) return word
+    val candidate = word.dropLast(2) + "면"
+    if (candidate in koDict || isSegmentedDictWord(candidate) ||
+        isParticleSegmentedWord(candidate)
+    ) {
+        return candidate
+    }
+    val chained = generalFinalCorrection(
+        candidate, HangulComposer.pressesFor(candidate), deadline
+    )
+    return if (chained != candidate) chained else candidate
 }
 
 /**
@@ -1242,8 +1319,15 @@ private fun generalFinalCorrection(
                 } else {
                     candidate
                 }
+                // 세 글자 말은 한 키만 옆 키로 잘못 누른 경우
+                // (depth 1, 같은 키 수)까지만 인정합니다.
+                // 예: 통핮앱 -> 통합앱 (ㅈ 대신 ㅂ)
+                // 두 글자 말과 키를 뺀 후보는 여전히 제외해
+                // 전화·수장 같은 제대로 친 짧은 단어를 지킵니다.
                 if (effectiveCandidate != word &&
-                    (word.length >= 4 || variant.size > presses.size) &&
+                    (word.length >= 4 || variant.size > presses.size ||
+                        (word.length == 3 && depth == 1 &&
+                            variant.size == presses.size)) &&
                     effectiveCandidate.length >= word.length - 1 &&
                     !isWeird(effectiveCandidate)
                 ) {
