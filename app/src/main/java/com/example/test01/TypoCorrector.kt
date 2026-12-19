@@ -321,7 +321,10 @@ private val koDict: Set<String> by lazy {
         // 더는 더작게처럼 한 글자 부사가 붙은 말을 나눠
         // 볼 수 있게 넣습니다.
         "시인성", "시인", "시안", "업그레이드", "통합", "앱", "통합앱",
-        "매치", "속도", "찾으면", "빨랐으면", "더"
+        "매치", "속도", "찾으면", "빨랐으면", "더",
+        // 자주 쓰는 말입니다. 사전에 있어야 가능한가·있는·대화가
+        // 제대로 친 말로 보호됩니다.
+        "가능", "가능한", "있는", "대화"
     ))
     words
 }
@@ -860,7 +863,9 @@ private fun singleVowelInsertCorrection(
     if (word.length < 2) return word
     val found = mutableSetOf<String>()
     for (i in 1..presses.size) {
-        for (key in listOf("ㅏ", "ㅓ", "ㅗ", "ㅜ", "ㅡ", "ㅣ")) {
+        // ㅐ·ㅔ도 빠질 수 있습니다. 예: 업글이드 -> 업그레이드
+        // 후보가 하나로 좁혀질 때만 바꾸므로 제대로 친 말은 그대로 둡니다.
+        for (key in listOf("ㅏ", "ㅓ", "ㅗ", "ㅜ", "ㅡ", "ㅣ", "ㅐ", "ㅔ")) {
             val candidatePresses = presses.toMutableList()
             candidatePresses.add(i, key)
             val candidate = composePresses(candidatePresses)
@@ -1238,7 +1243,8 @@ private fun generalFinalCorrection(
                 val insertKeys = mutableSetOf(current[i - 1], current[i])
                 // 자음 사이에 빠진 모음도 끼워 넣습니다. 예: 숮ㅇ -> 수정
                 // 빠진 받침·초성 ㅇ도 봅니다. 예: 배끄란드로 -> 백그라운드로
-                insertKeys.addAll(listOf("ㅓ", "ㅏ", "ㅣ", "ㅡ", "ㅜ", "ㅗ", "ㅇ"))
+                // ㅐ·ㅔ도 빠질 수 있습니다. 예: 업글이드 -> 업그레이드
+                insertKeys.addAll(listOf("ㅓ", "ㅏ", "ㅣ", "ㅡ", "ㅜ", "ㅗ", "ㅐ", "ㅔ", "ㅇ"))
                 // 받침 뒤에 와야 할 초성이 통째로 빠진 경우입니다.
                 // 예: 게이맸는데 -> 게임했는데 (ㅎ), 아노이게 ->
                 // 안보이게 (ㅂ). 자음 뒤 모음 앞에서만, 네 글자

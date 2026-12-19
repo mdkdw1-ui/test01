@@ -578,4 +578,41 @@ class TypoCorrectorTest {
         // 다른 낱말로 바꾸는 것은 여전히 거부합니다.
         assertFalse(TypoCorrector.isSafeAiCorrection("개발중인데", "개발자인데"))
     }
+
+    @Test
+    fun conversationTypos201() {
+        // 2026-12-20 대화 오타입니다. 빠진 ㅔ를 끼워 넣으면
+        // 사전 단어가 됩니다.
+        assertEquals(
+            "업그레이드",
+            TypoCorrector.correctWithPresses(
+                "업글이드",
+                listOf("ㅇ", "ㅓ", "ㅂ", "ㄱ", "ㅡ", "ㄹ", "ㅇ", "ㅣ", "ㄷ", "ㅡ"),
+                autoOnly = true, final = true
+            )
+        )
+        // 제대로 친 말은 그대로 둡니다.
+        assertEquals(
+            "가능한가",
+            TypoCorrector.correctWithPresses(
+                "가능한가",
+                listOf("ㄱ", "ㅏ", "ㄴ", "ㅡ", "ㅇ", "ㅎ", "ㅏ", "ㄴ", "ㄱ", "ㅏ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "있는",
+            TypoCorrector.correctWithPresses(
+                "있는", listOf("ㅇ", "ㅣ", "ㅆ", "ㄴ", "ㅡ", "ㄴ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "전화",
+            TypoCorrector.correctWithPresses(
+                "전화", listOf("ㅈ", "ㅓ", "ㄴ", "ㅎ", "ㅗ", "ㅏ"),
+                autoOnly = true, final = true
+            )
+        )
+    }
 }
