@@ -301,7 +301,16 @@ private val koDict: Set<String> by lazy {
         // 섭쪽 -> 서버쪽 후보를 인정하고 제대로 친 말도
         // 바뀌지 않게 보호됩니다. 쪽은 서버쪽처럼 뒤에 붙는
         // 한 글자 말이라 나눠 볼 수 있게 넣습니다.
-        "열려", "있는데", "없으면", "있으면", "해줄래", "줄래", "쪽"
+        "열려", "있는데", "없으면", "있으면", "해줄래", "줄래", "쪽",
+        // 자주 쓰는 말입니다. 사전에 있어야 노레 -> 노래,
+        // ㅍㄹ레이 -> 플레이, 재생ㅎ고 -> 재생하고,
+        // 애끼스 -> 액기스 후보를 인정하고 제대로 친 말도
+        // 바뀌지 않게 보호됩니다. 근대·네일·실재·전채·세개·
+        // 데로·이재는 ㅐ/ㅔ를 바꾼 형태가 사전 단어(근데·내일·
+        // 실제·전체·세계·대로·이제)와 겹치는 제대로 된 말이라
+        // 보호용으로 함께 넣습니다.
+        "노래", "플레이", "재생", "액기스", "엑기스", "틀어줘",
+        "근대", "네일", "실재", "전채", "세개", "데로", "이재"
     ))
     words
 }
@@ -527,6 +536,17 @@ fun correctWithPresses(
             ) {
                 return trimmed
             }
+            // 앞뒤에 낱자가 붙어 남은 경우입니다.
+            // 예: ㅇ아니ㅇㄴ -> 아니. 떼어 낸 가운데 말이
+            // 사전에 있을 때만 바로 자르고, 아니면 일반
+            // 교정으로 넘깁니다.
+            val core = strayJamoTrimmed(word)
+            if (core != null &&
+                (core in koDict || isSegmentedDictWord(core) ||
+                    isParticleSegmentedWord(core))
+            ) {
+                return core
+            }
         }
         // 하드코딩 사전에 없는 비슷한 오타도 같은 방식으로 고칩니다.
         // 깨진 입력에서 키 하나를 빼거나 옆 키로 바꿔 사전 단어가
@@ -614,7 +634,12 @@ fun correctWithPresses(
         // ㅗ와 ㅡ는 같은 열, ㅏ와 ㅡ는 대각선으로 붙어 있어
         // 헷갈립니다. 예: 토콘을 -> 토큰을, 하즈고 -> 하자고
         val adjacentVowelSwap = mapOf(
-            "ㅔ" to listOf("ㅣ"), "ㅣ" to listOf("ㅔ"),
+            // ㅐ와 ㅔ는 나란히 붙은 키라 헷갈립니다.
+            // 예: 노레 -> 노래. 바꾼 단어가 사전에 있을 때만
+            // 적용하고, 근대·네일처럼 제대로 된 말은 사전에
+            // 넣어 보호합니다.
+            "ㅔ" to listOf("ㅣ", "ㅐ"), "ㅣ" to listOf("ㅔ"),
+            "ㅐ" to listOf("ㅔ"),
             "ㅡ" to listOf("ㅜ", "ㅏ", "ㅗ"), "ㅜ" to listOf("ㅡ", "ㅗ"),
             "ㅏ" to listOf("ㅓ", "ㅡ"), "ㅓ" to listOf("ㅏ"),
             // ㅗ와 ㅜ도 대각선으로 붙어 있어 헷갈립니다.
@@ -630,7 +655,8 @@ fun correctWithPresses(
         // 교환합니다. ㅏ↔ㅓ까지 허용하면 제대로 친 수장이
         // 수정으로 바뀝니다. 넓힌 쌍은 세 글자 이상에서만 봅니다.
         val narrowVowelSwap = setOf(
-            "ㅔ" to "ㅣ", "ㅣ" to "ㅔ", "ㅡ" to "ㅜ", "ㅜ" to "ㅡ"
+            "ㅔ" to "ㅣ", "ㅣ" to "ㅔ", "ㅡ" to "ㅜ", "ㅜ" to "ㅡ",
+            "ㅔ" to "ㅐ", "ㅐ" to "ㅔ"
         )
         val chainedCandidates =
             mutableListOf<Triple<Int, String, List<String>>>()
@@ -821,6 +847,17 @@ private fun trailingJamoTrimmed(word: String): String? {
     if (word.last().code !in 0x3131..0x3163) return null
     val trimmed = word.dropLast(1)
     return if (trimmed.isNotEmpty() && !isWeird(trimmed)) trimmed else null
+}
+
+/**
+ * 앞뒤에 붙어 남은 낱자를 모두 떼어 낸 가운데 말입니다.
+ * 예: ㅇ아니ㅇㄴ -> 아니. 가운데에 낱자가 남아 있거나
+ * 떼어 낼 낱자가 없으면 null입니다.
+ */
+private fun strayJamoTrimmed(word: String): String? {
+    val core = word.trim { it.code in 0x3131..0x3163 }
+    if (core.isEmpty() || core == word || isWeird(core)) return null
+    return core
 }
 
 /** 후보가 사전 단어 두 개로 나뉘는지 봅니다. 예: 같은+것도, 수정+되면 */

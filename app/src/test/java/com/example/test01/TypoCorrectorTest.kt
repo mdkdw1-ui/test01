@@ -318,6 +318,81 @@ class TypoCorrectorTest {
     }
 
     @Test
+    fun conversationTypos199() {
+        // 2026-12-19 대화 오타입니다. ㅐ와 ㅔ는 붙은 키입니다.
+        assertEquals(
+            "노래",
+            TypoCorrector.correctWithPresses(
+                "노레", listOf("ㄴ", "ㅗ", "ㄹ", "ㅔ"),
+                autoOnly = true, final = true
+            )
+        )
+        // 앞뒤 낱자를 떼면 사전 단어가 됩니다.
+        assertEquals(
+            "아니",
+            TypoCorrector.correctWithPresses(
+                "ㅇ아니ㅇㄴ",
+                listOf("ㅇ", "ㅇ", "ㅏ", "ㄴ", "ㅣ", "ㅇ", "ㄴ"),
+                autoOnly = true, final = true
+            )
+        )
+        // 빠진 모음을 끼워 넣으면 사전 단어가 됩니다.
+        assertEquals(
+            "플레이",
+            TypoCorrector.correctWithPresses(
+                "ㅍㄹ레이", listOf("ㅍ", "ㄹ", "ㄹ", "ㅔ", "ㅇ", "ㅣ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "재생하고",
+            TypoCorrector.correctWithPresses(
+                "재생ㅎ고",
+                listOf("ㅈ", "ㅐ", "ㅅ", "ㅐ", "ㅇ", "ㅎ", "ㄱ", "ㅗ"),
+                autoOnly = true, final = true
+            )
+        )
+        // 같은 자음 두 번의 다른 해석이 사전 단어입니다.
+        assertEquals(
+            "액기스",
+            TypoCorrector.correctWithPresses(
+                "애끼스",
+                listOf("ㅇ", "ㅐ", "ㄱ", "ㄱ", "ㅣ", "ㅅ", "ㅡ"),
+                autoOnly = true, final = true
+            )
+        )
+        // 제대로 친 말은 ㅐ/ㅔ 교환에 걸리지 않습니다.
+        assertEquals(
+            "근대",
+            TypoCorrector.correctWithPresses(
+                "근대", listOf("ㄱ", "ㅡ", "ㄴ", "ㄷ", "ㅐ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "네일",
+            TypoCorrector.correctWithPresses(
+                "네일", listOf("ㄴ", "ㅔ", "ㅇ", "ㅣ", "ㄹ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "노래",
+            TypoCorrector.correctWithPresses(
+                "노래", listOf("ㄴ", "ㅗ", "ㄹ", "ㅐ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "근데",
+            TypoCorrector.correctWithPresses(
+                "근데", listOf("ㄱ", "ㅡ", "ㄴ", "ㄷ", "ㅔ"),
+                autoOnly = true, final = true
+            )
+        )
+    }
+
+    @Test
     fun aiSpacingOnlyCorrectionIsSafe() {
         // 띄어쓰기만 고친 결과는 자모 거리 0이라 예전 검사에서
         // 버려졌습니다.
