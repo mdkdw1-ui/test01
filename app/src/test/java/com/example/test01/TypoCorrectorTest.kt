@@ -755,4 +755,113 @@ class TypoCorrectorTest {
             )
         )
     }
+
+    @Test
+    fun conversationTypos204() {
+        // 2026-12-20 대화 오타입니다.
+        // 빠진 ㅡ를 끼워 넣으면 사전 단어가 됩니다.
+        // ㅋㄹ라 -> 클라 (ㅋ 뒤에 ㅡ가 빠짐)
+        assertEquals(
+            "클라",
+            TypoCorrector.correctWithPresses(
+                "ㅋㄹ라", listOf("ㅋ", "ㄹ", "ㄹ", "ㅏ"),
+                autoOnly = true, final = true
+            )
+        )
+        // 앞에 낱자가 붙어 남은 경우입니다. 가운데 말이
+        // 사전에 있으면 떼어 냅니다. ㄴ안됨 -> 안됨
+        // (ㅚ는 ㅗ와 ㅣ를 차례로 누른 기록입니다)
+        assertEquals(
+            "안됨",
+            TypoCorrector.correctWithPresses(
+                "ㄴ안됨",
+                listOf("ㄴ", "ㅇ", "ㅏ", "ㄴ", "ㄷ", "ㅗ", "ㅣ", "ㅁ"),
+                autoOnly = true, final = true
+            )
+        )
+        // 비슷한 경우도 같은 로직으로 고칩니다.
+        assertEquals(
+            "클라",
+            TypoCorrector.correctWithPresses(
+                "ㄱ클라", listOf("ㄱ", "ㅋ", "ㅡ", "ㄹ", "ㄹ", "ㅏ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "안됨",
+            TypoCorrector.correctWithPresses(
+                "ㅇ안됨",
+                listOf("ㅇ", "ㅇ", "ㅏ", "ㄴ", "ㄷ", "ㅗ", "ㅣ", "ㅁ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "클립보드",
+            TypoCorrector.correctWithPresses(
+                "ㅋㄹ리뽀드",
+                listOf("ㅋ", "ㄹ", "ㄹ", "ㅣ", "ㅂ", "ㅂ", "ㅗ", "ㄷ", "ㅡ"),
+                autoOnly = true, final = true
+            )
+        )
+        // 제대로 친 말은 그대로 둡니다. 안됨은 사전에 없어
+        // 아니됨(아니+됨)으로 바뀌던 것도 함께 막습니다.
+        assertEquals(
+            "클라",
+            TypoCorrector.correctWithPresses(
+                "클라", listOf("ㅋ", "ㅡ", "ㄹ", "ㄹ", "ㅏ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "안됨",
+            TypoCorrector.correctWithPresses(
+                "안됨", listOf("ㅇ", "ㅏ", "ㄴ", "ㄷ", "ㅗ", "ㅣ", "ㅁ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "칼라",
+            TypoCorrector.correctWithPresses(
+                "칼라", listOf("ㅋ", "ㅏ", "ㄹ", "ㄹ", "ㅏ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "콜라",
+            TypoCorrector.correctWithPresses(
+                "콜라", listOf("ㅋ", "ㅗ", "ㄹ", "ㄹ", "ㅏ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "안",
+            TypoCorrector.correctWithPresses(
+                "안", listOf("ㅇ", "ㅏ", "ㄴ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "됨",
+            TypoCorrector.correctWithPresses(
+                "됨", listOf("ㄷ", "ㅗ", "ㅣ", "ㅁ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "클라는",
+            TypoCorrector.correctWithPresses(
+                "클라는",
+                listOf("ㅋ", "ㅡ", "ㄹ", "ㄹ", "ㅏ", "ㄴ", "ㅡ", "ㄴ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "안됨을",
+            TypoCorrector.correctWithPresses(
+                "안됨을",
+                listOf("ㅇ", "ㅏ", "ㄴ", "ㄷ", "ㅗ", "ㅣ", "ㅁ", "ㅇ", "ㅡ", "ㄹ"),
+                autoOnly = true, final = true
+            )
+        )
+    }
 }
