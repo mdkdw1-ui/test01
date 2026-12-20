@@ -1092,10 +1092,11 @@ private fun reinterpretDoubleConsonant(
         }
         // 받침 한 키만 옆 키를 잘못 누른 경우도 봅니다.
         // 예: 가끈 -> 가끔 (받침 ㄴ 대신 옆 키 ㅁ)
-        // 원래 말과 다른 해석 후보 모두에서, 받침이 있는
-        // 음절의 받침만 옆 키 자음으로 바꿔 봅니다.
+        // 원래 말에서만, 받침이 있는 음절의 받침을 옆 키
+        // 자음으로 바꿔 봅니다. 다른 해석 후보에서도 만들면
+        // 자께 -> 작게와 갈게가 함께 나와 어느 쪽인지 모릅니다.
         val adjacentFinals = mutableListOf<String>()
-        for (base in listOf(word) + candidates) {
+        for (base in listOf(word)) {
             for (pos in base.indices) {
                 val dec = HangulComposer.decompose(base[pos])
                     ?: continue
