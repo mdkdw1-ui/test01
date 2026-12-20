@@ -680,4 +680,79 @@ class TypoCorrectorTest {
             )
         )
     }
+
+    @Test
+    fun conversationTypos203() {
+        // 2026-12-20 대화 오타입니다.
+        // 같은 자음 두 번의 다른 해석입니다. 부끅성 -> 북극성
+        // (받침 ㄱ + 초성 ㄱ으로 다시 읽으면 사전 단어가 됩니다)
+        assertEquals(
+            "북극성",
+            TypoCorrector.correctWithPresses(
+                "부끅성",
+                listOf("ㅂ", "ㅜ", "ㄱ", "ㄱ", "ㅡ", "ㄱ", "ㅅ", "ㅓ", "ㅇ"),
+                autoOnly = true, final = true
+            )
+        )
+        // ㅇ으로 시작하는 음절이 통째로 빠졌습니다.
+        // 업그레드 -> 업그레이드 (ㅇㅣ가 빠짐)
+        assertEquals(
+            "업그레이드",
+            TypoCorrector.correctWithPresses(
+                "업그레드",
+                listOf("ㅇ", "ㅓ", "ㅂ", "ㄱ", "ㅡ", "ㄹ", "ㅔ", "ㄷ", "ㅡ"),
+                autoOnly = true, final = true
+            )
+        )
+        // 제대로 친 말은 그대로 둡니다.
+        assertEquals(
+            "북극성",
+            TypoCorrector.correctWithPresses(
+                "북극성",
+                listOf("ㅂ", "ㅜ", "ㄱ", "ㄱ", "ㅡ", "ㄱ", "ㅅ", "ㅓ", "ㅇ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "업그레이드",
+            TypoCorrector.correctWithPresses(
+                "업그레이드",
+                listOf(
+                    "ㅇ", "ㅓ", "ㅂ", "ㄱ", "ㅡ", "ㄹ", "ㅔ",
+                    "ㅇ", "ㅣ", "ㄷ", "ㅡ"
+                ),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "별자리",
+            TypoCorrector.correctWithPresses(
+                "별자리",
+                listOf("ㅂ", "ㅓ", "ㅓ", "ㄹ", "ㅈ", "ㅏ", "ㄹ", "ㅣ"),
+                autoOnly = true, final = true
+            )
+        )
+        // 두 글자 말은 음절 끼워 넣기를 보지 않습니다.
+        assertEquals(
+            "레드",
+            TypoCorrector.correctWithPresses(
+                "레드", listOf("ㄹ", "ㅔ", "ㄷ", "ㅡ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "전화",
+            TypoCorrector.correctWithPresses(
+                "전화", listOf("ㅈ", "ㅓ", "ㄴ", "ㅎ", "ㅗ", "ㅏ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "수장",
+            TypoCorrector.correctWithPresses(
+                "수장", listOf("ㅅ", "ㅜ", "ㅈ", "ㅏ", "ㅇ"),
+                autoOnly = true, final = true
+            )
+        )
+    }
 }

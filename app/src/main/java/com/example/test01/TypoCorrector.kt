@@ -328,7 +328,11 @@ private val koDict: Set<String> by lazy {
         // 자주 쓰는 말입니다. 사전에 있어야 야깐 -> 약간,
         // 가끈 -> 가끔, 십힘 -> 씹힘 후보를 인정하고 제대로
         // 친 말도 바뀌지 않게 보호됩니다.
-        "약간", "씹힘", "반응", "반응속도", "느림"
+        "약간", "씹힘", "반응", "반응속도", "느림",
+        // 자주 쓰는 말입니다. 사전에 있어야 부끅성 -> 북극성처럼
+        // 같은 자음 두 번의 다른 해석(받침+초성) 후보를 인정하고
+        // 제대로 친 북극성·별자리도 바뀌지 않게 보호됩니다.
+        "북극성", "별자리"
     ))
     words
 }
@@ -857,10 +861,14 @@ fun correctWithPresses(
 }
 
 /**
- * 모음 키 하나가 빠진 입력인지 봅니다. 자리마다 단모음 하나만
- * 끼워 넣어 사전 단어, 사전 단어 두 개, 사전 단어+조사가 되는
- * 후보가 하나뿐일 때만 그 후보를 돌려줍니다.
- * 예: 열려있ㄴㄴ데 -> 열려있는데, 섭쪽 -> 서버쪽
+ * 모음 키 하나, 또는 ㅇ으로 시작하는 음절 하나가 빠진
+ * 입력인지 봅니다. 자리마다 단모음 하나, 또는 ㅇ+단모음을
+ * 끼워 넣어 사전 단어, 사전 단어 두 개, 사전 단어+조사가
+ * 되는 후보가 하나뿐일 때만 그 후보를 돌려줍니다.
+ * 예: 열려있ㄴㄴ데 -> 열려있는데, 섭쪽 -> 서버쪽,
+ *     업그레드 -> 업그레이드 (ㅇㅣ 음절이 통째로 빠짐)
+ * 후보 수는 자리 수의 여덟 배 남짓이라 확정 순간에도
+ * 키 반응을 늦추지 않고, 후보가 둘 이상이면 바로 멈춥니다.
  */
 private fun singleVowelInsertCorrection(
     word: String,
@@ -871,10 +879,11 @@ private fun singleVowelInsertCorrection(
     // 어느 쪽인지 알 수 없어 그대로 둡니다.
     if (word.length < 2) return word
     val found = mutableSetOf<String>()
+    val vowels = listOf("ㅏ", "ㅓ", "ㅗ", "ㅜ", "ㅡ", "ㅣ", "ㅐ", "ㅔ")
     for (i in 1..presses.size) {
         // ㅐ·ㅔ도 빠질 수 있습니다. 예: 업글이드 -> 업그레이드
         // 후보가 하나로 좁혀질 때만 바꾸므로 제대로 친 말은 그대로 둡니다.
-        for (key in listOf("ㅏ", "ㅓ", "ㅗ", "ㅜ", "ㅡ", "ㅣ", "ㅐ", "ㅔ")) {
+        for (key in vowels) {
             val candidatePresses = presses.toMutableList()
             candidatePresses.add(i, key)
             val candidate = composePresses(candidatePresses)
@@ -883,6 +892,27 @@ private fun singleVowelInsertCorrection(
                     isParticleSegmentedWord(candidate))
             ) {
                 found.add(candidate)
+                if (found.size > 1) return word
+            }
+        }
+        // ㅇ으로 시작하는 음절이 통째로 빠진 경우입니다.
+        // 예: 업그레드 -> 업그레이드 (ㅇㅣ가 빠짐)
+        // 두 글자 말은 가드 -> 가이드처럼 제대로 친 말과
+        // 헷갈릴 수 있어 세 글자 이상에서만 봅니다.
+        if (word.length >= 3) {
+            for (key in vowels) {
+                val candidatePresses = presses.toMutableList()
+                candidatePresses.add(i, "ㅇ")
+                candidatePresses.add(i + 1, key)
+                val candidate = composePresses(candidatePresses)
+                if (candidate != word && !isWeird(candidate) &&
+                    (candidate in koDict ||
+                        isSegmentedDictWord(candidate) ||
+                        isParticleSegmentedWord(candidate))
+                ) {
+                    found.add(candidate)
+                    if (found.size > 1) return word
+                }
             }
         }
     }
