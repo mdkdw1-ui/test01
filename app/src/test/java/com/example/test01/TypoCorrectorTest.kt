@@ -615,4 +615,69 @@ class TypoCorrectorTest {
             )
         )
     }
+
+    @Test
+    fun conversationTypos202() {
+        // 2026-12-20 대화 오타입니다.
+        // 같은 자음 두 번의 다른 해석입니다. 야깐 -> 약간
+        assertEquals(
+            "약간",
+            TypoCorrector.correctWithPresses(
+                "야깐", listOf("ㅇ", "ㅏ", "ㅏ", "ㄱ", "ㄱ", "ㅏ", "ㄴ"),
+                autoOnly = true, final = true
+            )
+        )
+        // 받침 한 키만 옆 키를 눌렀습니다. 가끈 -> 가끔
+        assertEquals(
+            "가끔",
+            TypoCorrector.correctWithPresses(
+                "가끈", listOf("ㄱ", "ㅏ", "ㄱ", "ㄱ", "ㅡ", "ㄴ"),
+                autoOnly = true, final = true
+            )
+        )
+        // 쌍자음 첫 키가 빠졌습니다. 십힘 -> 씹힘
+        assertEquals(
+            "씹힘",
+            TypoCorrector.correctWithPresses(
+                "십힘", listOf("ㅅ", "ㅣ", "ㅂ", "ㅎ", "ㅣ", "ㅁ"),
+                autoOnly = true, final = true
+            )
+        )
+        // 제대로 친 말은 그대로 둡니다.
+        assertEquals(
+            "약간",
+            TypoCorrector.correctWithPresses(
+                "약간", listOf("ㅇ", "ㅏ", "ㄱ", "ㄱ", "ㅏ", "ㄴ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "가끔",
+            TypoCorrector.correctWithPresses(
+                "가끔", listOf("ㄱ", "ㅏ", "ㄱ", "ㄱ", "ㅡ", "ㅁ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "씹힘",
+            TypoCorrector.correctWithPresses(
+                "씹힘", listOf("ㅅ", "ㅅ", "ㅣ", "ㅂ", "ㅎ", "ㅣ", "ㅁ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "전화",
+            TypoCorrector.correctWithPresses(
+                "전화", listOf("ㅈ", "ㅓ", "ㄴ", "ㅎ", "ㅗ", "ㅏ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "수장",
+            TypoCorrector.correctWithPresses(
+                "수장", listOf("ㅅ", "ㅜ", "ㅈ", "ㅏ", "ㅇ"),
+                autoOnly = true, final = true
+            )
+        )
+    }
 }

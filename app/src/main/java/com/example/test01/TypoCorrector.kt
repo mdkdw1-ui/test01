@@ -324,7 +324,11 @@ private val koDict: Set<String> by lazy {
         "매치", "속도", "찾으면", "빨랐으면", "더",
         // 자주 쓰는 말입니다. 사전에 있어야 가능한가·있는·대화가
         // 제대로 친 말로 보호됩니다.
-        "가능", "가능한", "있는", "대화"
+        "가능", "가능한", "있는", "대화",
+        // 자주 쓰는 말입니다. 사전에 있어야 야깐 -> 약간,
+        // 가끈 -> 가끔, 십힘 -> 씹힘 후보를 인정하고 제대로
+        // 친 말도 바뀌지 않게 보호됩니다.
+        "약간", "씹힘", "반응", "반응속도", "느림"
     ))
     words
 }
@@ -566,7 +570,9 @@ fun correctWithPresses(
         // 깨진 입력에서 키 하나를 빼거나 옆 키로 바꿔 사전 단어가
         // 되면 그 후보를 씁니다. 제대로 친 단어는 이 경로에 오지
         // 않으므로 이상하게 바뀔 일이 없습니다.
-        if (presses.size >= 2) {
+        // 띄어쓰기 없이 길게 친 말은 후보 계산이 키 수의 제곱으로
+        // 늘어나 키 눌림을 늦춥니다. 긴 입력은 그대로 둡니다.
+        if (presses.size in 2..24) {
             for (i in presses.indices) {
                 // 입력 중에는 끝 낱자를 빼거나 바꾸지 않습니다.
                 // 연결ㅇ 뒤에 ㅣ가 붙어 연결이가 될 수 있습니다.
@@ -616,6 +622,9 @@ fun correctWithPresses(
     ) {
         return word
     }
+    // 긴 입력은 교정 후보 계산 자체를 건너뜁니다. 후보 루프가
+    // 키 수의 제곱으로 늘어나면 확정 순간이 늦어집니다.
+    if (presses.size > 24) return word
     val wordWeird = isWeird(word)
     var best: String? = null
     var bestScore = -1
@@ -1081,7 +1090,34 @@ private fun reinterpretDoubleConsonant(
                     word.substring(i + 2)
             )
         }
-        for (candidate in candidates) {
+        // 받침 한 키만 옆 키를 잘못 누른 경우도 봅니다.
+        // 예: 가끈 -> 가끔 (받침 ㄴ 대신 옆 키 ㅁ)
+        // 원래 말과 다른 해석 후보 모두에서, 받침이 있는
+        // 음절의 받침만 옆 키 자음으로 바꿔 봅니다.
+        val adjacentFinals = mutableListOf<String>()
+        for (base in listOf(word) + candidates) {
+            for (pos in base.indices) {
+                val dec = HangulComposer.decompose(base[pos])
+                    ?: continue
+                if (dec.third.isEmpty()) continue
+                val finalPos = keyPositions[dec.third] ?: continue
+                for ((key, other) in keyPositions) {
+                    if (key == dec.third) continue
+                    if (kotlin.math.abs(finalPos.first - other.first) > 1 ||
+                        kotlin.math.abs(finalPos.second - other.second) > 1.0
+                    ) continue
+                    if (!HangulComposer.canBeJongseong(key[0])) continue
+                    adjacentFinals.add(
+                        base.substring(0, pos) +
+                            HangulComposer.compose(
+                                dec.first, dec.second, key
+                            ) +
+                            base.substring(pos + 1)
+                    )
+                }
+            }
+        }
+        for (candidate in candidates + adjacentFinals) {
             if (candidate != word &&
                 (candidate in koDict || isSegmentedDictWord(candidate) ||
                     isParticleSegmentedWord(candidate))

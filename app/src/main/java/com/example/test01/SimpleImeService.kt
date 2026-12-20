@@ -6,6 +6,7 @@ import android.content.Context
 import android.inputmethodservice.InputMethodService
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
 import android.os.Build
 import android.content.Intent
 import android.os.Bundle
@@ -34,7 +35,10 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import org.json.JSONArray
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
 class SimpleImeService : InputMethodService() {
@@ -77,6 +81,25 @@ class SimpleImeService : InputMethodService() {
     private val previewHandler = Handler(Looper.getMainLooper())
     private var clipListener: ClipboardManager.OnPrimaryClipChangedListener? = null
     private val suggestionRefresh = Runnable { refreshSuggestions() }
+    // 추천 후보 계산은 키 눌림 경로(메인 스레드)에서 빼서
+    // 백그라운드에서 합니다. 계산이 늦게 끝나도 그 사이 친
+    // 글자와 다르면 결과를 버립니다.
+    private val suggestionExecutor = Executors.newSingleThreadExecutor()
+    private val suggestionGeneration = AtomicInteger(0)
+    // 시프트는 화면을 통째로 다시 만들지 않고 키 글자만 바꿉니다.
+    // 다시 만들면 키 수십 개를 새로 그리는 동안 다음 터치가
+    // 옛 화면으로 가서 씹힐 수 있습니다.
+    private val keyButtons = mutableListOf<Pair<Button, String>>()
+    private var cachedVibrator: Vibrator? = null
+    // 누르는 순간 입력한 키를 길게 누르기로 바꿀 때 되돌릴 상태입니다.
+    private var keyPressGeneration = 0
+    private var undoGeneration = -1
+    private var undoComposing = ""
+    private var undoPresses: List<String> = emptyList()
+    private var undoChosen = false
+    private var undoPrevLength = 0
+    private var undoShiftOn = false
+    private var backspaceRunnable: Runnable? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -99,6 +122,10 @@ class SimpleImeService : InputMethodService() {
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipListener?.let { clipboard.removePrimaryClipChangedListener(it) }
         backspaceRepeating = false
+        backspaceRunnable?.let { mainHandler.removeCallbacks(it) }
+        backspaceRunnable = null
+        suggestionGeneration.incrementAndGet()
+        suggestionExecutor.shutdownNow()
         voiceContinuous = false
         speechRecognizer?.destroy()
         speechRecognizer = null
@@ -280,10 +307,11 @@ class SimpleImeService : InputMethodService() {
         }
         preview.visibility = View.VISIBLE
         preview.alpha = 1f
+        // 키마다 애니메이터를 새로 만들면 빠른 입력에서 그만큼
+        // 메인 스레드가 바빠집니다. 그냥 잠깐 보여 주고 숨깁니다.
         previewHandler.removeCallbacksAndMessages(null)
         previewHandler.postDelayed({
-            preview.animate().alpha(0f).setDuration(180)
-                .withEndAction { preview.visibility = View.GONE }
+            preview.visibility = View.GONE
         }, 320)
     }
 
@@ -322,6 +350,7 @@ class SimpleImeService : InputMethodService() {
     }
 
     private fun keyboardView(): View {
+        keyButtons.clear()
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable(
@@ -439,15 +468,7 @@ class SimpleImeService : InputMethodService() {
             })
         }
         keys.forEachIndexed { index, key ->
-            val label = when {
-                key == " " && weights != null && weights.size == 8 -> ""
-                key == " " -> "space"
-                key == "?!" -> if (symbolMode) "한글" else "!#1"
-                key == "AI" -> if (aiEnabled()) "AI ON" else "AI OFF"
-                shiftOn && korean && koShift.containsKey(key) -> koShift[key]!!
-                shiftOn && !korean && key.length == 1 -> key.uppercase()
-                else -> key
-            }
+            val label = keyLabel(key)
             if (key.isEmpty()) {
                 rowView.addView(View(this).apply {
                     layoutParams = LinearLayout.LayoutParams(
@@ -472,12 +493,20 @@ class SimpleImeService : InputMethodService() {
                 )
             }
             styleKey(btn, key)
+            keyButtons.add(btn to key)
             if (key == "⌫") attachBackspaceRepeat(btn)
             else {
+                // 모든 키를 누르는 순간 입력합니다. 스페이스·구두점도
+                // 마찬가지라, 빠르게 겹쳐 쳐도 누른 순서대로 들어갑니다.
+                // 길게 누르기가 되면 방금 들어간 스페이스·구두점을
+                // 지우고 전체 교정·팝업을 엽니다.
                 attachKeyTouch(btn, key)
                 longPressSymbols[key]?.let { symbol ->
                     btn.setOnLongClickListener {
                         vibrate()
+                        // 누르는 순간 이미 들어간 글자를 되돌리고
+                        // 기호로 바꿉니다.
+                        undoLastKeyInput()
                         finishComposing()
                         currentInputConnection?.commitText(symbol, 1)
                         true
@@ -488,6 +517,13 @@ class SimpleImeService : InputMethodService() {
                 if (punctPopupKey != null && key == punctPopupKey) {
                     btn.setOnLongClickListener {
                         vibrate()
+                        // 누르는 순간 들어간 구두점을 지우고 팝업을 엽니다.
+                        val ic = currentInputConnection
+                        if (ic?.getTextBeforeCursor(1, 0)?.toString() ==
+                            key
+                        ) {
+                            ic.deleteSurroundingText(1, 0)
+                        }
                         finishComposing()
                         punctuationMode = true
                         setInputView(onCreateInputView())
@@ -497,6 +533,14 @@ class SimpleImeService : InputMethodService() {
                 if (key == " ") {
                     btn.setOnLongClickListener {
                         vibrate()
+                        // 누르는 순간 들어간 스페이스를 지우고
+                        // 전체 교정을 합니다.
+                        val ic = currentInputConnection
+                        if (ic?.getTextBeforeCursor(1, 0)?.toString() ==
+                            " "
+                        ) {
+                            ic.deleteSurroundingText(1, 0)
+                        }
                         correctWholeText()
                         true
                     }
@@ -515,22 +559,91 @@ class SimpleImeService : InputMethodService() {
         return rowView
     }
 
-    /** 누르는 순간 반응하게 해 터치 누락을 줄입니다. 길게 누르기는 타이머로 처리합니다. */
+    private fun keyLabel(key: String): String = when {
+        key == " " -> "space"
+        key == "?!" -> if (symbolMode) "한글" else "!#1"
+        key == "AI" -> if (aiEnabled()) "AI ON" else "AI OFF"
+        shiftOn && korean && koShift.containsKey(key) -> koShift[key]!!
+        shiftOn && !korean && key.length == 1 &&
+            key[0].isLetter() -> key.uppercase()
+        else -> key
+    }
+
+    /** 시프트 상태만 키 글자에 반영합니다. 화면 재생성은 하지 않습니다. */
+    private fun updateShiftLabels() {
+        for ((btn, key) in keyButtons) {
+            if (!btn.isAttachedToWindow) continue
+            val label = keyLabel(key)
+            if (btn.text.toString() != label) btn.text = label
+            if (key == "⇧") styleKey(btn, key)
+        }
+    }
+
+    /**
+     * 누르는 순간 입력한 마지막 키 하나를 입력 전 상태로 되돌립니다.
+     * 길게 눌러 기호로 바꿀 때 씁니다. 그 사이 다른 키를 눌렀으면
+     * generation이 달라져 되돌리지 않습니다.
+     */
+    private fun undoLastKeyInput() {
+        if (undoGeneration != keyPressGeneration) return
+        undoGeneration = -1
+        composing = undoComposing
+        pressHistory.clear()
+        pressHistory.addAll(undoPresses)
+        composingChosen = undoChosen
+        prevComposingLength = undoPrevLength
+        if (shiftOn != undoShiftOn) {
+            shiftOn = undoShiftOn
+            updateShiftLabels()
+        }
+        currentInputConnection?.setComposingText(composing, 1)
+    }
+
+    /**
+     * 누르는 순간(ACTION_DOWN) 바로 입력합니다. 예전에는 손을 뗄 때
+     * 입력해서 반응이 한 박자 늦었고, 빠르게 치다 손가락이 미끄러지거나
+     * 다른 키를 먼저 누르면 입력이 씹혔습니다. 두 손가락으로 번갈아
+     * 칠 때의 두 번째 손가락(ACTION_POINTER_DOWN)도 같은 키 입력으로
+     * 봅니다. 길게 누르기는 타이머로 처리하고, 기호로 바꿀 때는
+     * 누르는 순간 들어간 글자를 되돌립니다.
+     */
     @SuppressLint("ClickableViewAccessibility")
     private fun attachKeyTouch(btn: Button, key: String) {
+        var activePointerId = -1
         var longPressed = false
+        var firedOnDown = false
         var longPressRunnable: Runnable? = null
         btn.setOnTouchListener { _, event ->
-            when (event.action) {
-                MotionEvent.ACTION_DOWN -> {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN,
+                MotionEvent.ACTION_POINTER_DOWN -> {
+                    // 같은 키를 두 손가락으로 눌러도 한 번만 입력합니다.
+                    if (activePointerId != -1) return@setOnTouchListener true
+                    activePointerId =
+                        event.getPointerId(event.actionIndex)
                     showKeyPreview(key, btn)
                     longPressed = false
+                    firedOnDown = false
+                    keyPressGeneration++
+                    val generation = keyPressGeneration
+                    // 길게 누르기 기호가 있는 키만 되돌릴 상태를 둡니다.
+                    if (longPressSymbols.containsKey(key)) {
+                        undoGeneration = generation
+                        undoComposing = composing
+                        undoPresses = pressHistory.toList()
+                        undoChosen = composingChosen
+                        undoPrevLength = prevComposingLength
+                        undoShiftOn = shiftOn
+                    }
+                    firedOnDown = true
+                    onKey(key)
                     val runnable = Runnable {
-                        // 화면이 다시 만들어져 이 버튼이 떨어져 나갔으면
-                        // 옛 버튼의 길게 누르기가 뒤늦게 입력되지 않게 합니다.
-                        if (btn.isAttachedToWindow) {
-                            // 롱클릭 리스너가 없는 키는 길게 눌러도
-                            // 뗄 때 입력되게 합니다(키 먹힘 방지).
+                        // 화면이 다시 만들어졌거나 그 사이 다른 키를
+                        // 눌렀으면 옛 길게 누르기가 뒤늦게 입력되지
+                        // 않게 합니다.
+                        if (btn.isAttachedToWindow &&
+                            generation == keyPressGeneration
+                        ) {
                             longPressed = btn.performLongClick()
                         }
                     }
@@ -538,16 +651,32 @@ class SimpleImeService : InputMethodService() {
                     mainHandler.postDelayed(runnable, 450)
                     true
                 }
-                MotionEvent.ACTION_UP -> {
-                    longPressRunnable?.let { mainHandler.removeCallbacks(it) }
-                    if (!longPressed) onKey(key)
+                MotionEvent.ACTION_UP,
+                MotionEvent.ACTION_POINTER_UP -> {
+                    if (event.getPointerId(event.actionIndex) !=
+                        activePointerId
+                    ) {
+                        return@setOnTouchListener true
+                    }
+                    activePointerId = -1
+                    longPressRunnable?.let {
+                        mainHandler.removeCallbacks(it)
+                    }
+                    longPressRunnable = null
+                    if (!firedOnDown && !longPressed) onKey(key)
                     true
                 }
                 MotionEvent.ACTION_CANCEL -> {
-                    longPressRunnable?.let { mainHandler.removeCallbacks(it) }
+                    activePointerId = -1
+                    longPressRunnable?.let {
+                        mainHandler.removeCallbacks(it)
+                    }
+                    longPressRunnable = null
+                    // 누르는 순간 이미 입력한 키는 취소돼도 남습니다.
+                    // 손가락이 미끄러져도 글자가 씹히지 않습니다.
                     true
                 }
-                else -> false
+                else -> true
             }
         }
     }
@@ -555,31 +684,68 @@ class SimpleImeService : InputMethodService() {
     /** 백스페이스 길게 누르면 연속 삭제 */
     @SuppressLint("ClickableViewAccessibility")
     private fun attachBackspaceRepeat(btn: Button) {
+        var activePointerId = -1
         btn.setOnTouchListener { _, event ->
-            when (event.action) {
-                MotionEvent.ACTION_DOWN -> {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN,
+                MotionEvent.ACTION_POINTER_DOWN -> {
+                    if (activePointerId != -1) return@setOnTouchListener true
+                    activePointerId =
+                        event.getPointerId(event.actionIndex)
+                    keyPressGeneration++
+                    showKeyPreview("⌫", btn)
                     vibrate()
                     onBackspace()
                     backspaceRepeating = true
-                    mainHandler.postDelayed(object : Runnable {
+                    // 예약해 둔 반복이 겹치지 않게 이전 것을 지웁니다.
+                    // 예전에는 빨리 눌렀다 떼고 다시 누르면 반복
+                    // 타이머가 두 개 돌아 두 배로 지워졌습니다.
+                    backspaceRunnable?.let {
+                        mainHandler.removeCallbacks(it)
+                    }
+                    val runnable = object : Runnable {
                         override fun run() {
                             // 버튼이 화면에서 떨어졌는데 UP을 못 받으면
                             // 연속 삭제가 멈추지 않고 계속 지웁니다.
-                            if (backspaceRepeating && btn.isAttachedToWindow) {
+                            if (backspaceRepeating &&
+                                btn.isAttachedToWindow
+                            ) {
                                 onBackspace()
                                 mainHandler.postDelayed(this, 60)
                             } else {
                                 backspaceRepeating = false
                             }
                         }
-                    }, 400)
+                    }
+                    backspaceRunnable = runnable
+                    mainHandler.postDelayed(runnable, 400)
                     true
                 }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                MotionEvent.ACTION_UP,
+                MotionEvent.ACTION_POINTER_UP -> {
+                    if (event.getPointerId(event.actionIndex) !=
+                        activePointerId
+                    ) {
+                        return@setOnTouchListener true
+                    }
+                    activePointerId = -1
                     backspaceRepeating = false
+                    backspaceRunnable?.let {
+                        mainHandler.removeCallbacks(it)
+                    }
+                    backspaceRunnable = null
                     true
                 }
-                else -> false
+                MotionEvent.ACTION_CANCEL -> {
+                    activePointerId = -1
+                    backspaceRepeating = false
+                    backspaceRunnable?.let {
+                        mainHandler.removeCallbacks(it)
+                    }
+                    backspaceRunnable = null
+                    true
+                }
+                else -> true
             }
         }
     }
@@ -589,33 +755,41 @@ class SimpleImeService : InputMethodService() {
 
     private fun styleKey(btn: Button, key: String) {
         val colors = when {
+            key == "⇧" && shiftOn ->
+                intArrayOf(0xFF5B8DEF.toInt(), 0xFF3D5A80.toInt())
             key in vowelKeys -> intArrayOf(0xFF3D5A80.toInt(), 0xFF2C4460.toInt())
             key in specialKeys -> intArrayOf(0xFF4A4E69.toInt(), 0xFF343850.toInt())
             key.length == 1 && key[0].isDigit() ->
                 intArrayOf(0xFF3A4157.toInt(), 0xFF2A2F42.toInt())
             else -> intArrayOf(0xFFF4F6FB.toInt(), 0xFFD8DEEB.toInt())
         }
-        btn.background = GradientDrawable(
+        val shape = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM, colors
         ).apply {
             cornerRadius = dp(8).toFloat()
             setStroke(dp(1), 0x33000000)
         }
+        // 보이는 틈은 배경 안쪽 여백으로 만들고 버튼 자체는 칸을
+        // 꽉 채웁니다. 예전에는 버튼 여백만큼 키 사이 틈이 터치를
+        // 먹어서 가장자리를 누르면 키가 씹혔습니다.
+        val inset = dp(1)
+        btn.background = InsetDrawable(shape, inset, inset, inset, inset)
         btn.setTextColor(
             if (key in vowelKeys || key in specialKeys ||
                 (key.length == 1 && key[0].isDigit())
             ) Color.WHITE else 0xFF1B2130.toInt()
         )
         btn.elevation = dp(3).toFloat()
-        val margin = dp(1)
-        (btn.layoutParams as LinearLayout.LayoutParams).setMargins(
-            margin, margin, margin, margin
+        (btn.layoutParams as? LinearLayout.LayoutParams)?.setMargins(
+            0, 0, 0, 0
         )
     }
 
     private fun vibrate() {
         try {
-            val vibrator = getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+            val vibrator = cachedVibrator ?: (
+                getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+            ).also { cachedVibrator = it }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 vibrator.vibrate(
                     VibrationEffect.createOneShot(12, VibrationEffect.DEFAULT_AMPLITUDE)
@@ -754,7 +928,7 @@ class SimpleImeService : InputMethodService() {
                     prevComposingLength = 0
                     composingChosen = false
                     pressHistory.clear()
-                    suggestionStrip?.removeAllViews()
+                    clearSuggestions()
                     return
                 }
                 SelectionAction.FINISH_COMMIT -> {
@@ -814,7 +988,7 @@ class SimpleImeService : InputMethodService() {
                     prevComposingLength = 0
                     composingChosen = false
                     pressHistory.clear()
-                    suggestionStrip?.removeAllViews()
+                    clearSuggestions()
                     return
                 }
                 SelectionAction.NONE -> Unit
@@ -867,7 +1041,7 @@ class SimpleImeService : InputMethodService() {
             }
             "⇧" -> {
                 shiftOn = !shiftOn
-                setInputView(onCreateInputView())
+                updateShiftLabels()
             }
             "한/영" -> {
                 finishComposing()
@@ -979,10 +1153,10 @@ class SimpleImeService : InputMethodService() {
                 // 추천 줄은 매 키마다 다시 만들지 않고 잠깐 모아서
                 // 갱신해 키 반응을 빠르게 합니다.
                 mainHandler.removeCallbacks(suggestionRefresh)
-                mainHandler.postDelayed(suggestionRefresh, 90)
+                mainHandler.postDelayed(suggestionRefresh, 140)
                 if (shiftOn) {
                     shiftOn = false
-                    setInputView(onCreateInputView())
+                    updateShiftLabels()
                 }
             }
         }
@@ -1138,70 +1312,111 @@ class SimpleImeService : InputMethodService() {
         "아래쪽" to listOf("으로", "에", "확인")
     )
 
+    /** 추천 줄을 비우고, 계산 중인 낡은 결과도 버리게 합니다. */
+    private fun clearSuggestions() {
+        suggestionGeneration.incrementAndGet()
+        mainHandler.removeCallbacks(suggestionRefresh)
+        suggestionStrip?.removeAllViews()
+    }
+
+    /**
+     * 추천 줄 갱신입니다. 후보 계산(교정·완성·다음 단어)은
+     * 백그라운드에서 하고, 결과만 메인 스레드에서 그립니다.
+     * 예전에는 계산과 버튼 만들기가 메인 스레드에서 돌아서,
+     * 추천 줄이 갱신되는 순간 다음 키 터치가 늦어졌습니다.
+     * 계산하는 사이 더 쳤으면 낡은 결과는 버립니다.
+     */
     private fun refreshSuggestions() {
         val strip = suggestionStrip ?: return
-        strip.removeAllViews()
-        if (composing.isEmpty()) {
-            // 조합 중이 아니면 앞 단어 맥락으로 다음 단어를 추천합니다.
-            val before = currentInputConnection
-                ?.getTextBeforeCursor(50, 0)?.toString() ?: return
-            val lastWord = before.trim().trimEnd('.', ',', '!', '?', ';', ':')
-                .split(" ").lastOrNull()?.trimEnd('.', ',', '!', '?') ?: return
-            val next = nextWords[lastWord]
-                ?: nextWords.entries.firstOrNull { lastWord.endsWith(it.key) }?.value
-                ?: return
-            next.forEach { candidate ->
-                strip.addView(Button(this).apply {
-                    text = candidate
-                    isAllCaps = false
-                    textSize = 15f
-                    setPadding(dp(10), 0, dp(10), 0)
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT
-                    )
-                    styleKey(this, candidate)
-                    setOnClickListener {
-                        vibrate()
-                        currentInputConnection?.commitText(candidate + " ", 1)
-                        mainHandler.post { refreshSuggestions() }
-                    }
-                })
-            }
-            return
+        val generation = suggestionGeneration.incrementAndGet()
+        val composingSnapshot = composing
+        val pressesSnapshot = pressHistory.toList()
+        val beforeSnapshot = if (composingSnapshot.isEmpty()) {
+            currentInputConnection
+                ?.getTextBeforeCursor(50, 0)?.toString()
+        } else {
+            null
         }
-        val corrected = TypoCorrector.correctWithPresses(composing, pressHistory)
-        val candidates = (listOf(composing, corrected) +
-            TypoCorrector.completions(composing)).distinct().take(5)
-        candidates.forEach { candidate ->
-            strip.addView(Button(this).apply {
-                text = candidate
-                isAllCaps = false
-                textSize = 15f
-                setPadding(dp(10), 0, dp(10), 0)
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT
-                )
-                styleKey(this, candidate)
-                setOnClickListener {
-                    vibrate()
-                    prevComposingLength = composing.length
-                    composing = candidate
-                    // 직접 고른 후보는 확정 때 자동 교정으로
-                    // 되돌리지 않고, 누른 키 기록도 후보 기준으로
-                    // 맞춥니다.
-                    composingChosen = true
-                    pressHistory.clear()
-                    if (korean) {
-                        pressHistory.addAll(
-                            HangulComposer.pressesFor(composing)
-                        )
+        try {
+            suggestionExecutor.execute {
+            val candidates: List<String>
+            val nextWordMode: Boolean
+            if (composingSnapshot.isEmpty()) {
+                nextWordMode = true
+                val before = beforeSnapshot
+                candidates = if (before == null) {
+                    emptyList()
+                } else {
+                    val lastWord = before.trim()
+                        .trimEnd('.', ',', '!', '?', ';', ':')
+                        .split(" ").lastOrNull()
+                        ?.trimEnd('.', ',', '!', '?')
+                    val next = lastWord?.let { word ->
+                        nextWords[word] ?: nextWords.entries
+                            .firstOrNull { word.endsWith(it.key) }?.value
                     }
-                    currentInputConnection?.setComposingText(composing, 1)
-                    refreshSuggestions()
+                    next ?: emptyList()
                 }
-            })
+            } else {
+                nextWordMode = false
+                val corrected = TypoCorrector.correctWithPresses(
+                    composingSnapshot, pressesSnapshot
+                )
+                candidates = (listOf(composingSnapshot, corrected) +
+                    TypoCorrector.completions(composingSnapshot))
+                    .distinct().take(5)
+            }
+            mainHandler.post {
+                // 그 사이 더 쳤거나 화면이 바뀌었으면 버립니다.
+                if (generation != suggestionGeneration.get()) return@post
+                if (suggestionStrip !== strip) return@post
+                if (composing != composingSnapshot) return@post
+                strip.removeAllViews()
+                candidates.forEach { candidate ->
+                    strip.addView(Button(this).apply {
+                        text = candidate
+                        isAllCaps = false
+                        isSoundEffectsEnabled = false
+                        stateListAnimator = null
+                        textSize = 15f
+                        setPadding(dp(10), 0, dp(10), 0)
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                        styleKey(this, candidate)
+                        setOnClickListener {
+                            vibrate()
+                            if (nextWordMode) {
+                                currentInputConnection
+                                    ?.commitText(candidate + " ", 1)
+                                mainHandler.post {
+                                    refreshSuggestions()
+                                }
+                            } else {
+                                prevComposingLength = composing.length
+                                composing = candidate
+                                // 직접 고른 후보는 확정 때 자동 교정으로
+                                // 되돌리지 않고, 누른 키 기록도 후보
+                                // 기준으로 맞춥니다.
+                                composingChosen = true
+                                pressHistory.clear()
+                                if (korean) {
+                                    pressHistory.addAll(
+                                        HangulComposer.pressesFor(composing)
+                                    )
+                                }
+                                currentInputConnection
+                                    ?.setComposingText(composing, 1)
+                                refreshSuggestions()
+                            }
+                        }
+                    })
+                }
+            }
+            }
+        } catch (_: RejectedExecutionException) {
+            // 서비스가 종료된 뒤 늦게 온 갱신 요청은 버립니다.
         }
     }
 
@@ -1223,7 +1438,7 @@ class SimpleImeService : InputMethodService() {
         prevComposingLength = 0
         composingChosen = false
         pressHistory.clear()
-        suggestionStrip?.removeAllViews()
+        clearSuggestions()
     }
 
     // 비밀번호·숫자·이메일 등 민감한 입력창에서는 AI 교정으로
