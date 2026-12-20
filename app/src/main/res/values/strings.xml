@@ -15,4 +15,25 @@
     <string name="save">저장</string>
     <string name="saved">저장됨</string>
     <string name="test_connection">연결 테스트</string>
+
+    <string name="header_eyebrow">SMART HANGUL KEYBOARD</string>
+    <string name="header_tagline">정확한 한글 입력을 위한 나만의 키보드</string>
+    <string name="version_badge">v2.05</string>
+    <string name="ime_hint_active">이 키보드가 기본 입력기로 설정되어 사용 중입니다.</string>
+    <string name="ime_hint_pending">키보드가 활성화되어 있습니다. 기본 키보드로 선택해 주세요.</string>
+    <string name="ime_hint_off">먼저 아래에서 키보드를 활성화해 주세요.</string>
+
+    <string name="quick_settings_title">빠른 설정</string>
+    <string name="desc_enable">키보드를 시스템 입력 방법 목록에 등록합니다.</string>
+    <string name="desc_switch">다른 앱에서 사용할 기본 입력기로 선택합니다.</string>
+    <string name="desc_autofill">삼성 패스를 자동완성 서비스로 연결합니다.</string>
+
+    <string name="ai_settings_desc">무료 API 키를 연결하면 스페이스를 누를 때 더 자연스러운 오타 교정을 사용할 수 있습니다.</string>
+    <string name="optional_badge">선택 설정</string>
+    <string name="ime_status_default">● 활성화 필요</string>
+    <string name="provider_label">공급자 선택</string>
+    <string name="label_endpoint">엔드포인트</string>
+    <string name="label_model">모델</string>
+    <string name="label_api_key">API Key</string>
+    <string name="save_and_test">설정 저장 및 연결 확인</string>
 </resources>

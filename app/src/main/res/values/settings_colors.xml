@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="settings_bg_top">#070B16</color>
+    <color name="settings_bg_mid">#0B1224</color>
+    <color name="settings_bg_bottom">#111B36</color>
+
+    <color name="settings_card_start">#121D35</color>
+    <color name="settings_card_end">#0F182C</color>
+    <color name="settings_card_stroke">#263859</color>
+    <color name="settings_header_start">#1E335C</color>
+    <color name="settings_header_center">#152442</color>
+    <color name="settings_header_end">#101A30</color>
+    <color name="settings_header_stroke">#3A517D</color>
+
+    <color name="settings_gold">#D4AF37</color>
+    <color name="settings_gold_light">#F5D76E</color>
+    <color name="settings_on_gold">#111827</color>
+
+    <color name="settings_text_primary">#F8FAFC</color>
+    <color name="settings_text_secondary">#AAB7CE</color>
+    <color name="settings_text_tertiary">#74839E</color>
+
+    <color name="settings_chip_bg">#101B31</color>
+    <color name="settings_chip_stroke">#2A3C5C</color>
+    <color name="settings_outlined_bg">#162440</color>
+    <color name="settings_outlined_stroke">#334E7A</color>
+    <color name="settings_input_bg">#0B1426</color>
+    <color name="settings_input_border">#2B3D5F</color>
+    <color name="settings_result_bg">#0B1528</color>
+    <color name="settings_result_stroke">#34496E</color>
+
+    <color name="status_active_bg">#123A32</color>
+    <color name="status_active_stroke">#2A806B</color>
+    <color name="status_active_text">#6EE7B7</color>
+    <color name="status_pending_bg">#392E14</color>
+    <color name="status_pending_stroke">#80692A</color>
+    <color name="status_pending_text">#F5D76E</color>
+    <color name="status_off_bg">#3A1C2A</color>
+    <color name="status_off_stroke">#8A3E58</color>
+    <color name="status_off_text">#FDA4AF</color>
+</resources>

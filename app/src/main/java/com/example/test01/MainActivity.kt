@@ -2,8 +2,9 @@ package com.example.test01
 
 import android.Manifest
 import android.content.Context
-import android.content.pm.PackageManager
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
 import android.os.Bundle
 import android.provider.Settings
 import android.view.View
@@ -13,10 +14,12 @@ import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
+import androidx.core.widget.doAfterTextChanged
 import kotlin.concurrent.thread
 
 class MainActivity : AppCompatActivity() {
@@ -29,10 +32,26 @@ class MainActivity : AppCompatActivity() {
         const val GROQ_MODEL = "openai/gpt-oss-120b"
     }
 
+    private lateinit var tvVersionBadge: TextView
+    private lateinit var tvImeStatus: TextView
+    private lateinit var tvImeStatusHint: TextView
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
         setContentView(R.layout.activity_main)
+
+        tvVersionBadge = findViewById(R.id.tv_version_badge)
+        tvImeStatus = findViewById(R.id.tv_ime_status)
+        tvImeStatusHint = findViewById(R.id.tv_ime_status_hint)
+        applyVersionBadge()
+
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) !=
             PackageManager.PERMISSION_GRANTED
         ) {
@@ -74,25 +93,58 @@ class MainActivity : AppCompatActivity() {
         val modelInput = findViewById<EditText>(R.id.et_model)
         val keyInput = findViewById<EditText>(R.id.et_key)
         val testResult = findViewById<TextView>(R.id.tv_test_result)
+        val btnGemini = findViewById<Button>(R.id.btn_gemini)
+        val btnGroq = findViewById<Button>(R.id.btn_groq)
+        val btnCustom = findViewById<Button>(R.id.btn_custom)
 
         endpointInput.setText(prefs.getString("endpoint", GEMINI_ENDPOINT))
         modelInput.setText(prefs.getString("model", GEMINI_MODEL))
         keyInput.setText(prefs.getString("api_key", ""))
 
-        findViewById<Button>(R.id.btn_gemini).setOnClickListener {
+        fun showTestResult(message: String) {
+            testResult.text = message
+            testResult.visibility = View.VISIBLE
+        }
+
+        val providerButtons = listOf(btnGemini, btnGroq, btnCustom)
+        fun refreshProviderSelection() {
+            val endpoint = endpointInput.text.toString().trim()
+            val selectedIndex = when (endpoint) {
+                GEMINI_ENDPOINT -> 0
+                GROQ_ENDPOINT -> 1
+                else -> 2
+            }
+            providerButtons.forEachIndexed { index, button ->
+                val selected = index == selectedIndex
+                button.isSelected = selected
+                button.setTextColor(
+                    ContextCompat.getColor(
+                        this,
+                        if (selected) R.color.settings_on_gold else R.color.settings_gold_light
+                    )
+                )
+            }
+        }
+        refreshProviderSelection()
+        endpointInput.doAfterTextChanged { refreshProviderSelection() }
+
+        btnGemini.setOnClickListener {
             endpointInput.setText(GEMINI_ENDPOINT)
             modelInput.setText(GEMINI_MODEL)
-            testResult.text = "Gemini 선택됨. aistudio.google.com에서 무료 키를 발급받아 붙여넣으세요."
+            refreshProviderSelection()
+            showTestResult("Gemini 선택됨. aistudio.google.com에서 무료 키를 발급받아 붙여넣으세요.")
         }
-        findViewById<Button>(R.id.btn_groq).setOnClickListener {
+        btnGroq.setOnClickListener {
             endpointInput.setText(GROQ_ENDPOINT)
             modelInput.setText(GROQ_MODEL)
-            testResult.text = "Groq 선택됨. console.groq.com에서 무료 키를 발급받아 붙여넣으세요."
+            refreshProviderSelection()
+            showTestResult("Groq 선택됨. console.groq.com에서 무료 키를 발급받아 붙여넣으세요.")
         }
-        findViewById<Button>(R.id.btn_custom).setOnClickListener {
+        btnCustom.setOnClickListener {
             endpointInput.setText("")
             modelInput.setText("")
-            testResult.text = "엔드포인트와 모델을 직접 입력하세요."
+            refreshProviderSelection()
+            showTestResult("엔드포인트와 모델을 직접 입력하세요.")
         }
 
         fun saveSettings() {
@@ -115,19 +167,76 @@ class MainActivity : AppCompatActivity() {
             val model = modelInput.text.toString().trim()
             val apiKey = keyInput.text.toString().trim()
             if (endpoint.isBlank() || model.isBlank() || apiKey.isBlank()) {
-                testResult.text = "엔드포인트, 모델, API Key를 모두 입력하세요."
+                showTestResult("엔드포인트, 모델, API Key를 모두 입력하세요.")
                 return@setOnClickListener
             }
-            testResult.text = "테스트 중..."
+            showTestResult("테스트 중...")
             thread {
                 val corrected = AiCorrector.correct("됬습니다", endpoint, apiKey, model)
                 runOnUiThread {
-                    testResult.text = if (corrected != null) {
-                        "연결 성공: 됬습니다 → $corrected"
-                    } else {
-                        "연결 실패: ${AiCorrector.lastError}"
-                    }
+                    showTestResult(
+                        if (corrected != null) {
+                            "연결 성공: 됬습니다 → $corrected"
+                        } else {
+                            "연결 실패: ${AiCorrector.lastError}"
+                        }
+                    )
                 }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshImeStatus()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun applyVersionBadge() {
+        try {
+            val versionName = packageManager.getPackageInfo(packageName, 0).versionName
+            if (!versionName.isNullOrBlank()) {
+                tvVersionBadge.text = "v$versionName"
+            }
+        } catch (_: Exception) {
+            // XML의 기본 버전 배지를 그대로 둡니다.
+        }
+    }
+
+    private fun refreshImeStatus() {
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        val enabledIds = imm.enabledInputMethodList.map { it.id }
+        val selectedId = Settings.Secure.getString(
+            contentResolver,
+            Settings.Secure.DEFAULT_INPUT_METHOD
+        )
+        val status = ImeStatusHelper.evaluate(
+            enabledIds = enabledIds,
+            selectedId = selectedId,
+            serviceId = "$packageName/.SimpleImeService"
+        )
+        tvImeStatus.text = ImeStatusHelper.label(status)
+        when (status) {
+            ImeStatus.ACTIVE -> {
+                tvImeStatus.setTextColor(
+                    ContextCompat.getColor(this, R.color.status_active_text)
+                )
+                tvImeStatus.setBackgroundResource(R.drawable.bg_status_active)
+                tvImeStatusHint.setText(R.string.ime_hint_active)
+            }
+            ImeStatus.ENABLED_NOT_SELECTED -> {
+                tvImeStatus.setTextColor(
+                    ContextCompat.getColor(this, R.color.status_pending_text)
+                )
+                tvImeStatus.setBackgroundResource(R.drawable.bg_status_pending)
+                tvImeStatusHint.setText(R.string.ime_hint_pending)
+            }
+            ImeStatus.NOT_ENABLED -> {
+                tvImeStatus.setTextColor(
+                    ContextCompat.getColor(this, R.color.status_off_text)
+                )
+                tvImeStatus.setBackgroundResource(R.drawable.bg_status_off)
+                tvImeStatusHint.setText(R.string.ime_hint_off)
             }
         }
     }
