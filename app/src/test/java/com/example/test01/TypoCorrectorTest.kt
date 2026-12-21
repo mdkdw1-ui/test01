@@ -1731,4 +1731,12 @@ class TypoCorrectorTest {
             )
         )
     }
+
+    @org.junit.Test
+    fun conversationTypos209() {
+        assertEquals("서버쪽", TypoCorrector.correctWithPresses("거버쪽", listOf("ㄱ","ㅓ","ㅂ","ㅓ","ㅈ","ㅈ","ㅗ","ㄱ"), autoOnly=true, final=true))
+        assertEquals("서버쪽", TypoCorrector.correctWithPresses("서버쪽", listOf("ㅅ","ㅓ","ㅂ","ㅓ","ㅈ","ㅈ","ㅗ","ㄱ"), autoOnly=true, final=true))
+        assertEquals("수장", TypoCorrector.correctWithPresses("수장", listOf("ㅅ","ㅜ","ㅈ","ㅏ","ㅇ"), autoOnly=true, final=true))
+        assertEquals("수정해줘", TypoCorrector.correctWithPresses("수장해줘", listOf("ㅅ","ㅜ","ㅈ","ㅏ","ㅇ","ㅎ","ㅐ","ㅈ","ㅜ","ㅓ"), autoOnly=true, final=true))
+    }
 }
