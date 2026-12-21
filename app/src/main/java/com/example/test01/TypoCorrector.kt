@@ -1051,6 +1051,36 @@ fun correctWithPresses(
                 return chained
             }
         }
+        // 확정 순간에만, 세 글자 말의 첫 초성이 옆 키로
+        // 잘못 눌린 경우를 봅니다. 예: 거버쪽 -> 서버쪽
+        // 원래 말이 사전·나눠지는 말·조사 붙은 말이면 제대로
+        // 친 말로 보고 건드리지 않고, 후보가 하나로 좁혀질
+        // 때만 바꿉니다.
+        if (final && word.length == 3 && word !in koDict &&
+            !isSegmentedDictWord(word) &&
+            !isParticleSegmentedWord(word)
+        ) {
+            val firstPos = keyPositions[presses[0]]
+            if (firstPos != null) {
+                val found = mutableSetOf<String>()
+                for ((key, other) in keyPositions) {
+                    if (key == presses[0]) continue
+                    if (!HangulComposer.isConsonant(key[0])) continue
+                    if (kotlin.math.abs(firstPos.first - other.first) > 1 ||
+                        kotlin.math.abs(firstPos.second - other.second) > 1.0
+                    ) continue
+                    val candidate = composePresses(
+                        listOf(key) + presses.drop(1)
+                    )
+                    if (candidate != word && !isWeird(candidate) &&
+                        candidate in koDict
+                    ) {
+                        found.add(candidate)
+                    }
+                }
+                if (found.size == 1) return found.first()
+            }
+        }
         // 확정 순간에만, 하드코딩 사전에 없는 비슷한 오타를
         // 일반 로직으로 고칩니다. 예: 수장되며누 -> 수정되면,
         // 갗ㅇ느갓도 -> 같은것도
