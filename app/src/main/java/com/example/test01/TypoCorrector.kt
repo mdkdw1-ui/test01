@@ -410,7 +410,20 @@ private val koDict: Set<String> by lazy {
         // 뒤쪽 부품으로 쓰여 exactProtectedWords로 옮겼습니다.
         // 눈사람 -> 누나사람, 챗봇 -> 채소볼, 써요 ->
         // 수사요, 처음입니다 -> 다음입니다도 함께 막습니다.
-        "눈사람", "챗봇", "써요", "처음"
+        "눈사람", "챗봇", "써요", "처음",
+        // 자주 쓰는 말입니다. 사전에 있어야 ㄱ듢김 -> 끊김처럼
+        // 옆 자음을 잘못 누른 후보를 인정하고, 제대로 친
+        // 끊김이(끊김+이)·끊긴다고도 바뀌지 않게 보호됩니다.
+        // 끊긴다고는 낱자가 가운데 낀 말(끊긴다고ㅜ하고)을
+        // 앞말로 나눠 볼 때도 씁니다.
+        "끊김", "끊긴다", "끊긴다고",
+        // 제대로 친 흔한 말이 사전에 없어 바뀌던 말입니다.
+        // 정리 -> 저기, 심리 -> 시기(받침 제거+초성 교환),
+        // 우리 -> 위치, 일반 -> 이라만(기존 일반 교정).
+        // 자리는 정리를 넣은 뒤 자리 -> 정리가 돼 함께
+        // 넣습니다. 사전에 있으면 확정 순간에 일찍
+        // 돌아갑니다.
+        "정리", "심리", "우리", "일반", "자리"
     ))
     words
 }
@@ -641,6 +654,15 @@ fun correctWithPresses(
         for ((wrong, right) in koReplacements) {
             if (word == wrong && !isWeird(right)) return right
         }
+        // 확정 순간에만, 낱자 하나가 두 말 사이에 낀 경우를
+        // 봅니다. 예: 끊긴다고ㅜ하고 -> 끊긴다고 하고
+        // 낱자 앞뒤가 각각 사전에 있는 말일 때만 낱자를
+        // 스페이스로 바꿉니다. 한쪽이라도 사전에 없으면
+        // 아래 기존 교정으로 넘깁니다(두ㅏ쪽 -> 뒤쪽 등).
+        if (final) {
+            val split = strayJamoSplitCorrection(word)
+            if (split != word) return split
+        }
         // 확정 순간에만, 첫 음절 모음이 빠진 입력을 낱자
         // 떼어 내기·키 빼기보다 먼저 봅니다. 예: ㅋ보드에서
         // 키 하나를 빼면 코드가 사전 단어라 먼저 돌아가
@@ -733,6 +755,16 @@ fun correctWithPresses(
         for ((wrong, right) in koReplacements) {
             if (word == wrong && right.endsWith(" 수")) return right
         }
+    }
+    // 확정 순간에만, 조사 앞에 여분 음절이 하나 낀 경우를
+    // 아래 붙여 친 말 보호보다 먼저 봅니다.
+    // 예: 연결나이 -> 연결이 (연결+나이로 나눠져 보호에
+    // 걸리지만, 나이가 아니라 조사를 치려다 옆 키가
+    // 더 눌린 것으로 봅니다). 조건은
+    // extraSyllableBeforeParticleCorrection에 좁혀 뒀습니다.
+    if (autoOnly && final) {
+        val extra = extraSyllableBeforeParticleCorrection(word)
+        if (extra != word) return extra
     }
     // 사전 단어, 사전 단어 두 개를 붙여 친 말(수정확인),
     // 사전 단어+조사(여행은)는 제대로 친 말로 보고 그대로 둡니다.
@@ -919,6 +951,17 @@ fun correctWithPresses(
                 if (found.size == 1) return found.first()
             }
         }
+        // 확정 순간에만, 두 글자 말에서 첫 글자 받침이 하나
+        // 더 붙고 둘째 글자 초성이 옆 키로 잘못 눌린 경우를
+        // 봅니다. 예: 작두 -> 자주
+        // 모음은 건드리지 않고 받침 제거+초성 옆 키 교환만
+        // 보므로 전화 -> 전혀, 수장 -> 수정 같은 제대로 친
+        // 짧은 말은 바뀌지 않습니다. 사전 후보가 하나로
+        // 좁혀질 때만 바꿉니다.
+        if (final && word.length == 2) {
+            val batchim = batchimAdjacentInitialCorrection(word)
+            if (batchim != word) return batchim
+        }
         // 확정 순간에만, 옆 모음을 여러 번 헷갈리고 낱자가
         // 섞인 입력을 봅니다. 예: 사바허ㅏㄱ인에서 -> 서버확인에서
         if (final) {
@@ -1004,6 +1047,145 @@ fun correctWithPresses(
         }
     }
     return if (best != null && bestScore >= 5) best else word
+}
+
+/**
+ * 낱자 하나가 두 말 사이에 낀 입력을 나눕니다.
+ * 예: 끊긴다고ㅜ하고 -> 끊긴다고 하고
+ *
+ * 낱자가 정확히 하나, 앞뒤가 각각 두 글자 이상이고
+ * 각각 사전 단어이거나 사전 단어 두 개·사전 단어+조사로
+ * 나눠질 때만 낱자를 스페이스로 바꿉니다. 한쪽이라도
+ * 사전에 없으면 원래 말을 돌려줘 기존 교정이 봅니다.
+ * 예: 두ㅏ쪽은 앞말 두가 사전에 없어 여기서 나누지 않고
+ * 뒤쪽 교정으로 넘어갑니다. 검사는 낱자 위치 한 번만
+ * 보므로 확정 순간에도 키 반응을 늦추지 않습니다.
+ */
+private fun strayJamoSplitCorrection(word: String): String {
+    val strayIndexes = word.indices.filter {
+        word[it].code in 0x3131..0x3163
+    }
+    if (strayIndexes.size != 1) return word
+    val index = strayIndexes.first()
+    val left = word.substring(0, index)
+    val right = word.substring(index + 1)
+    if (left.length < 2 || right.length < 2) return word
+    if (isWeird(left) || isWeird(right)) return word
+    fun recognized(part: String): Boolean =
+        part in koDict || part in exactProtectedWords ||
+            isSegmentedDictWord(part) ||
+            isParticleSegmentedWord(part)
+    return if (recognized(left) && recognized(right)) {
+        "$left $right"
+    } else {
+        word
+    }
+}
+
+/**
+ * 조사 앞에 여분 음절이 하나 낀 입력을 고칩니다.
+ * 예: 연결나이 -> 연결이
+ *
+ * 붙여 친 두 단어(연결+나이)로 나눠져 보호에 걸리는
+ * 말만, 아래 조건을 모두 만족할 때만 봅니다.
+ * - 네 글자 이상이고 사전에 통째로 있는 말은 제외합니다.
+ * - 마지막 글자가 이·가·은·는·을·를 중 하나이고,
+ *   그 앞 음절과 합친 말(나이)이 사전에 있습니다.
+ * - 여분 음절 자체는 사전 단어가 아닙니다.
+ *   같은것도의 것은 사전 단어라 제외됩니다.
+ * - 여분 음절을 뺀 앞말이 사전 단어이고, 조사가 앞말
+ *   받침 유무와 맞습니다(연결+이, 친구+가).
+ * - 여분 음절의 초성·모음이 조사 음절의 초성·모음과
+ *   같거나 옆 키입니다. 조사를 치려다 옆 키가 더
+ *   눌린 것으로 보는 근거입니다.
+ * 검사는 음절 몇 개만 보므로 확정 순간에도 키 반응을
+ * 늦추지 않습니다.
+ */
+private fun extraSyllableBeforeParticleCorrection(
+    word: String
+): String {
+    if (word.length < 4) return word
+    if (word in koDict || word in exactProtectedWords) return word
+    if (!isSegmentedDictWord(word)) return word
+    val particle = word.last().toString()
+    if (particle !in setOf("이", "가", "은", "는", "을", "를")) {
+        return word
+    }
+    if (word.substring(word.length - 2) !in koDict) return word
+    val extra = word[word.length - 2]
+    if (extra.toString() in koDict) return word
+    val stem = word.dropLast(2)
+    if (stem !in koDict) return word
+    val stemLast = HangulComposer.decompose(stem.last())
+        ?: return word
+    val needsBatchim = particle in setOf("이", "은", "을")
+    if (needsBatchim != stemLast.third.isNotEmpty()) return word
+    val extraDec = HangulComposer.decompose(extra) ?: return word
+    val particleDec = HangulComposer.decompose(word.last())
+        ?: return word
+    fun adjacentOrSame(a: String, b: String): Boolean {
+        if (a == b) return true
+        val posA = keyPositions[a] ?: return false
+        val posB = keyPositions[b] ?: return false
+        return kotlin.math.abs(posA.first - posB.first) <= 1 &&
+            kotlin.math.abs(posA.second - posB.second) <= 1.0
+    }
+    if (!adjacentOrSame(extraDec.first, particleDec.first)) {
+        return word
+    }
+    if (!adjacentOrSame(extraDec.second, particleDec.second)) {
+        return word
+    }
+    val candidate = stem + particle
+    return if (isParticleSegmentedWord(candidate)) {
+        candidate
+    } else {
+        word
+    }
+}
+
+/**
+ * 두 글자 말에서 첫 글자 받침이 하나 더 붙고 둘째 글자
+ * 초성이 옆 키로 잘못 눌린 입력을 고칩니다.
+ * 예: 작두 -> 자주 (받침 ㄱ 제거, ㄷ을 옆 키 ㅈ으로)
+ *
+ * 모음과 첫 글자 초성은 그대로 두고, 둘째 글자에
+ * 받침이 없을 때만 봅니다. 모음을 바꾸는 후보를 만들지
+ * 않으므로 전화 -> 전혀처럼 제대로 친 짧은 말이
+ * 바뀌지 않고, 첫 글자에 받침이 없는 수장·시장·가구도
+ * 보지 않습니다. 둘째 글자가 조사인 말(볼이·길이·
+ * 손이·봄이·달이·없이)도 보지 않습니다. 명사에 조사가
+ * 붙은 제대로 친 말이 보기·기기·소리·다리·어디로
+ * 바뀌기 때문입니다. 사전 후보가 하나로 좁혀질 때만
+ * 바꿉니다. 후보는 옆 키 열 개 남짓이라 확정 순간에도
+ * 키 반응을 늦추지 않습니다.
+ */
+private fun batchimAdjacentInitialCorrection(
+    word: String
+): String {
+    if (word.length != 2) return word
+    if (word[1].toString() in particles) return word
+    val first = HangulComposer.decompose(word[0]) ?: return word
+    val second = HangulComposer.decompose(word[1]) ?: return word
+    if (first.third.isEmpty() || second.third.isNotEmpty()) {
+        return word
+    }
+    val secondPos = keyPositions[second.first] ?: return word
+    val found = mutableSetOf<String>()
+    for ((key, other) in keyPositions) {
+        if (key == second.first) continue
+        if (!HangulComposer.isConsonant(key[0])) continue
+        if (kotlin.math.abs(secondPos.first - other.first) > 1 ||
+            kotlin.math.abs(secondPos.second - other.second) > 1.0
+        ) continue
+        val candidate = HangulComposer.compose(
+            first.first, first.second
+        ) + HangulComposer.compose(key, second.second)
+        if (candidate != word && candidate in koDict) {
+            found.add(candidate)
+        }
+    }
+    return if (found.size == 1) found.first() else word
 }
 
 /**
