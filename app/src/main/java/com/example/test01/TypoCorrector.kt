@@ -991,7 +991,7 @@ fun correctWithPresses(
         // 친 말로 보고 건드리지 않고, 후보가 하나로 좁혀질
         // 때만 바꿉니다. 후보는 옆 키 열 개 남짓이라 확정
         // 순간에도 키 반응을 늦추지 않습니다.
-        if (final && word.length >= 3 && word !in koDict &&
+        if (final && word.length == 3 && word !in koDict &&
             !isSegmentedDictWord(word) &&
             !isParticleSegmentedWord(word)
         ) {
