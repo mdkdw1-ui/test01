@@ -864,4 +864,451 @@ class TypoCorrectorTest {
             )
         )
     }
+
+    @Test
+    fun conversationTypos205() {
+        // 제대로 친 흔한 말이 사전에 없어 자동 교체되던 것을 막습니다.
+        // 안돼 -> 아니돼, 로그인 -> 로그안, 이메일 -> 이미알,
+        // 식당 -> 시기랑, 가스 -> 갔어, 되는 -> 다시는,
+        // 동영상 -> 될영상, 클라우드 -> 클라은,
+        // 빌드해요 -> 바다해요처럼 바뀌었습니다.
+        assertEquals(
+            "안돼",
+            TypoCorrector.correctWithPresses(
+                "안돼", listOf("ㅇ", "ㅏ", "ㄴ", "ㄷ", "ㅗ", "ㅐ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "되는",
+            TypoCorrector.correctWithPresses(
+                "되는", listOf("ㄷ", "ㅗ", "ㅣ", "ㄴ", "ㅡ", "ㄴ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "로그인",
+            TypoCorrector.correctWithPresses(
+                "로그인", listOf("ㄹ", "ㅗ", "ㄱ", "ㅡ", "ㅇ", "ㅣ", "ㄴ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "이메일",
+            TypoCorrector.correctWithPresses(
+                "이메일", listOf("ㅇ", "ㅣ", "ㅁ", "ㅔ", "ㅇ", "ㅣ", "ㄹ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "식당",
+            TypoCorrector.correctWithPresses(
+                "식당", listOf("ㅅ", "ㅣ", "ㄱ", "ㄷ", "ㅏ", "ㅇ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "가스",
+            TypoCorrector.correctWithPresses(
+                "가스", listOf("ㄱ", "ㅏ", "ㅅ", "ㅡ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "동영상",
+            TypoCorrector.correctWithPresses(
+                "동영상", listOf("ㄷ", "ㅗ", "ㅇ", "ㅇ", "ㅓ", "ㅓ", "ㅇ", "ㅅ", "ㅏ", "ㅇ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "클라우드",
+            TypoCorrector.correctWithPresses(
+                "클라우드", listOf("ㅋ", "ㅡ", "ㄹ", "ㄹ", "ㅏ", "ㅇ", "ㅜ", "ㄷ", "ㅡ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "빌드해요",
+            TypoCorrector.correctWithPresses(
+                "빌드해요", listOf("ㅂ", "ㅣ", "ㄹ", "ㄷ", "ㅡ", "ㅎ", "ㅐ", "ㅇ", "ㅗ", "ㅗ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "실행해요",
+            TypoCorrector.correctWithPresses(
+                "실행해요", listOf("ㅅ", "ㅣ", "ㄹ", "ㅎ", "ㅐ", "ㅇ", "ㅎ", "ㅐ", "ㅇ", "ㅗ", "ㅗ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "삭제해요",
+            TypoCorrector.correctWithPresses(
+                "삭제해요", listOf("ㅅ", "ㅏ", "ㄱ", "ㅈ", "ㅔ", "ㅎ", "ㅐ", "ㅇ", "ㅗ", "ㅗ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "추가해요",
+            TypoCorrector.correctWithPresses(
+                "추가해요", listOf("ㅊ", "ㅜ", "ㄱ", "ㅏ", "ㅎ", "ㅐ", "ㅇ", "ㅗ", "ㅗ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "선택해요",
+            TypoCorrector.correctWithPresses(
+                "선택해요", listOf("ㅅ", "ㅓ", "ㄴ", "ㅌ", "ㅐ", "ㄱ", "ㅎ", "ㅐ", "ㅇ", "ㅗ", "ㅗ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "클릭해요",
+            TypoCorrector.correctWithPresses(
+                "클릭해요", listOf("ㅋ", "ㅡ", "ㄹ", "ㄹ", "ㅣ", "ㄱ", "ㅎ", "ㅐ", "ㅇ", "ㅗ", "ㅗ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "로그인해",
+            TypoCorrector.correctWithPresses(
+                "로그인해", listOf("ㄹ", "ㅗ", "ㄱ", "ㅡ", "ㅇ", "ㅣ", "ㄴ", "ㅎ", "ㅐ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "안돼요",
+            TypoCorrector.correctWithPresses(
+                "안돼요", listOf("ㅇ", "ㅏ", "ㄴ", "ㄷ", "ㅗ", "ㅐ", "ㅇ", "ㅗ", "ㅗ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "이메일을",
+            TypoCorrector.correctWithPresses(
+                "이메일을", listOf("ㅇ", "ㅣ", "ㅁ", "ㅔ", "ㅇ", "ㅣ", "ㄹ", "ㅇ", "ㅡ", "ㄹ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "로그인을",
+            TypoCorrector.correctWithPresses(
+                "로그인을", listOf("ㄹ", "ㅗ", "ㄱ", "ㅡ", "ㅇ", "ㅣ", "ㄴ", "ㅇ", "ㅡ", "ㄹ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "식당에서",
+            TypoCorrector.correctWithPresses(
+                "식당에서", listOf("ㅅ", "ㅣ", "ㄱ", "ㄷ", "ㅏ", "ㅇ", "ㅇ", "ㅔ", "ㅅ", "ㅓ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "가스가",
+            TypoCorrector.correctWithPresses(
+                "가스가", listOf("ㄱ", "ㅏ", "ㅅ", "ㅡ", "ㄱ", "ㅏ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "동영상을",
+            TypoCorrector.correctWithPresses(
+                "동영상을", listOf("ㄷ", "ㅗ", "ㅇ", "ㅇ", "ㅓ", "ㅓ", "ㅇ", "ㅅ", "ㅏ", "ㅇ", "ㅇ", "ㅡ", "ㄹ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "클라우드는",
+            TypoCorrector.correctWithPresses(
+                "클라우드는", listOf("ㅋ", "ㅡ", "ㄹ", "ㄹ", "ㅏ", "ㅇ", "ㅜ", "ㄷ", "ㅡ", "ㄴ", "ㅡ", "ㄴ"),
+                autoOnly = true, final = true
+            )
+        )
+        // 첫 음절 모음이 빠진 입력은 낱자 떼어 내기·키 빼기보다
+        // 빠진 모음 후보를 먼저 봅니다. ㅋ보드 -> 코드,
+        // ㅇㄴ됨 -> 됨으로 잘못 고치던 것을 막습니다.
+        assertEquals(
+            "키보드",
+            TypoCorrector.correctWithPresses(
+                "ㅋ보드", listOf("ㅋ", "ㅂ", "ㅗ", "ㄷ", "ㅡ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "안됨",
+            TypoCorrector.correctWithPresses(
+                "ㅇㄴ됨", listOf("ㅇ", "ㄴ", "ㄷ", "ㅗ", "ㅣ", "ㅁ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "확인해",
+            TypoCorrector.correctWithPresses(
+                "확인헤", listOf("ㅎ", "ㅗ", "ㅏ", "ㄱ", "ㅇ", "ㅣ", "ㄴ", "ㅎ", "ㅔ"),
+                autoOnly = true, final = true
+            )
+        )
+        // 검색·설치·복사·업로드 어간과 충전기도 그대로 둡니다.
+        assertEquals(
+            "충전기",
+            TypoCorrector.correctWithPresses(
+                "충전기", listOf("ㅊ", "ㅜ", "ㅇ", "ㅈ", "ㅓ", "ㄴ", "ㄱ", "ㅣ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "검색해요",
+            TypoCorrector.correctWithPresses(
+                "검색해요", listOf("ㄱ", "ㅓ", "ㅁ", "ㅅ", "ㅐ", "ㄱ", "ㅎ", "ㅐ", "ㅇ", "ㅗ", "ㅗ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "설치해요",
+            TypoCorrector.correctWithPresses(
+                "설치해요", listOf("ㅅ", "ㅓ", "ㄹ", "ㅊ", "ㅣ", "ㅎ", "ㅐ", "ㅇ", "ㅗ", "ㅗ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "복사해요",
+            TypoCorrector.correctWithPresses(
+                "복사해요", listOf("ㅂ", "ㅗ", "ㄱ", "ㅅ", "ㅏ", "ㅎ", "ㅐ", "ㅇ", "ㅗ", "ㅗ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "업로드를",
+            TypoCorrector.correctWithPresses(
+                "업로드를", listOf("ㅇ", "ㅓ", "ㅂ", "ㄹ", "ㅗ", "ㄷ", "ㅡ", "ㄹ", "ㅡ", "ㄹ"),
+                autoOnly = true, final = true
+            )
+        )
+        // 앞뒤 ㅋㅋ는 웃음 표현이라 떼어 내지 않습니다.
+        assertEquals(
+            "클랔ㅋ",
+            TypoCorrector.correctWithPresses(
+                "클랔ㅋ", listOf("ㅋ", "ㅡ", "ㄹ", "ㄹ", "ㅏ", "ㅋ", "ㅋ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "수정ㅋㅋ",
+            TypoCorrector.correctWithPresses(
+                "수정ㅋㅋ", listOf("ㅅ", "ㅜ", "ㅈ", "ㅓ", "ㅇ", "ㅋ", "ㅋ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "ㅋㅋ클라",
+            TypoCorrector.correctWithPresses(
+                "ㅋㅋ클라", listOf("ㅋ", "ㅋ", "ㅋ", "ㅡ", "ㄹ", "ㄹ", "ㅏ"),
+                autoOnly = true, final = true
+            )
+        )
+    }
+
+    @Test
+    fun commonWordsAndRecentTyposAfter205() {
+        // 흔한 말 1527개 형태 검사에서 제대로 쳤는데 바뀌던
+        // 말과, 최근 대화 오타 래줘·두ㅏ쪽입니다.
+        assertEquals(
+            "해줘",
+            TypoCorrector.correctWithPresses(
+                "래줘", listOf("ㄹ", "ㅐ", "ㅈ", "ㅜ", "ㅓ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "뒤쪽",
+            TypoCorrector.correctWithPresses(
+                "두ㅏ쪽", listOf("ㄷ", "ㅜ", "ㅏ", "ㅈ", "ㅈ", "ㅗ", "ㄱ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "날씨",
+            TypoCorrector.correctWithPresses(
+                "낤시", listOf("ㄴ", "ㅏ", "ㄹ", "ㅅ", "ㅅ", "ㅣ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "약국",
+            TypoCorrector.correctWithPresses(
+                "야꾹", listOf("ㅇ", "ㅏ", "ㅏ", "ㄱ", "ㄱ", "ㅜ", "ㄱ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "칫솔",
+            TypoCorrector.correctWithPresses(
+                "치쏠", listOf("ㅊ", "ㅣ", "ㅅ", "ㅅ", "ㅗ", "ㄹ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "세탁기",
+            TypoCorrector.correctWithPresses(
+                "세타끼", listOf("ㅅ", "ㅔ", "ㅌ", "ㅏ", "ㄱ", "ㄱ", "ㅣ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "글쎄",
+            TypoCorrector.correctWithPresses(
+                "긄세", listOf("ㄱ", "ㅡ", "ㄹ", "ㅅ", "ㅅ", "ㅔ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "진짜요",
+            TypoCorrector.correctWithPresses(
+                "짅자요", listOf("ㅈ", "ㅣ", "ㄴ", "ㅈ", "ㅈ", "ㅏ", "ㅇ", "ㅗ", "ㅗ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "답변해요",
+            TypoCorrector.correctWithPresses(
+                "다뼌해요", listOf("ㄷ", "ㅏ", "ㅂ", "ㅂ", "ㅓ", "ㅓ", "ㄴ", "ㅎ", "ㅐ", "ㅇ", "ㅗ", "ㅗ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "하늘",
+            TypoCorrector.correctWithPresses(
+                "하늘", listOf("ㅎ", "ㅏ", "ㄴ", "ㅡ", "ㄹ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "주말",
+            TypoCorrector.correctWithPresses(
+                "주말", listOf("ㅈ", "ㅜ", "ㅁ", "ㅏ", "ㄹ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "문자은",
+            TypoCorrector.correctWithPresses(
+                "문자은", listOf("ㅁ", "ㅜ", "ㄴ", "ㅈ", "ㅏ", "ㅇ", "ㅡ", "ㄴ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "카드은",
+            TypoCorrector.correctWithPresses(
+                "카드은", listOf("ㅋ", "ㅏ", "ㄷ", "ㅡ", "ㅇ", "ㅡ", "ㄴ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "블로그",
+            TypoCorrector.correctWithPresses(
+                "블로그", listOf("ㅂ", "ㅡ", "ㄹ", "ㄹ", "ㅗ", "ㄱ", "ㅡ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "말해요",
+            TypoCorrector.correctWithPresses(
+                "말해요", listOf("ㅁ", "ㅏ", "ㄹ", "ㅎ", "ㅐ", "ㅇ", "ㅗ", "ㅗ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "설명해요",
+            TypoCorrector.correctWithPresses(
+                "설명해요", listOf("ㅅ", "ㅓ", "ㄹ", "ㅁ", "ㅓ", "ㅓ", "ㅇ", "ㅎ", "ㅐ", "ㅇ", "ㅗ", "ㅗ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "축하합니다",
+            TypoCorrector.correctWithPresses(
+                "축하합니다", listOf("ㅊ", "ㅜ", "ㄱ", "ㅎ", "ㅏ", "ㅎ", "ㅏ", "ㅂ", "ㄴ", "ㅣ", "ㄷ", "ㅏ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "할인",
+            TypoCorrector.correctWithPresses(
+                "할인", listOf("ㅎ", "ㅏ", "ㄹ", "ㅇ", "ㅣ", "ㄴ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "사요",
+            TypoCorrector.correctWithPresses(
+                "사요", listOf("ㅅ", "ㅏ", "ㅇ", "ㅗ", "ㅗ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "보여주세요",
+            TypoCorrector.correctWithPresses(
+                "보여주세요", listOf("ㅂ", "ㅗ", "ㅇ", "ㅓ", "ㅓ", "ㅈ", "ㅜ", "ㅅ", "ㅔ", "ㅇ", "ㅗ", "ㅗ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "채소",
+            TypoCorrector.correctWithPresses(
+                "채소", listOf("ㅊ", "ㅐ", "ㅅ", "ㅗ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "오후",
+            TypoCorrector.correctWithPresses(
+                "오후", listOf("ㅇ", "ㅗ", "ㅎ", "ㅜ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "학생입니다",
+            TypoCorrector.correctWithPresses(
+                "학생입니다", listOf("ㅎ", "ㅏ", "ㄱ", "ㅅ", "ㅐ", "ㅇ", "ㅇ", "ㅣ", "ㅂ", "ㄴ", "ㅣ", "ㄷ", "ㅏ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "처음입니다",
+            TypoCorrector.correctWithPresses(
+                "처음입니다", listOf("ㅊ", "ㅓ", "ㅇ", "ㅡ", "ㅁ", "ㅇ", "ㅣ", "ㅂ", "ㄴ", "ㅣ", "ㄷ", "ㅏ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "가줘",
+            TypoCorrector.correctWithPresses(
+                "가줘", listOf("ㄱ", "ㅏ", "ㅈ", "ㅜ", "ㅓ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "모여줘",
+            TypoCorrector.correctWithPresses(
+                "모여줘", listOf("ㅁ", "ㅗ", "ㅇ", "ㅓ", "ㅓ", "ㅈ", "ㅜ", "ㅓ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "값싸다",
+            TypoCorrector.correctWithPresses(
+                "값싸다", listOf("ㄱ", "ㅏ", "ㅂ", "ㅅ", "ㅅ", "ㅅ", "ㅏ", "ㄷ", "ㅏ"),
+                autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "수정확인",
+            TypoCorrector.correctWithPresses(
+                "스정학인", listOf("ㅅ", "ㅡ", "ㅈ", "ㅓ", "ㅇ", "ㅎ", "ㅏ", "ㄱ", "ㅇ", "ㅣ", "ㄴ"),
+                autoOnly = true, final = true
+            )
+        )
+    }
 }

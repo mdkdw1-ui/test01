@@ -340,10 +340,88 @@ private val koDict: Set<String> by lazy {
         // 막습니다. 칼라·콜라는 넣지 않습니다. 함께 넣으면
         // ㅋㄹ라의 끼워 넣기 후보가 셋으로 갈려 어느 쪽인지
         // 알 수 없어 고치지 못합니다.
-        "클라", "안됨"
+        "클라", "안됨",
+        // 제대로 친 흔한 말이 사전에 없어 자동 교체되던 것을
+        // 막습니다. 안돼 -> 아니돼(모음 끼워 넣기),
+        // 로그인 -> 로그안(옆 모음 교환), 이메일 -> 이미알
+        // (옆 모음 두 번 교환), 식당 -> 시기랑, 가스 -> 갔어,
+        // 되는 -> 다시는, 동영상 -> 될영상, 클라우드 ->
+        // 클라은처럼 바뀌었습니다. 빌드·실행·삭제·추가·선택·
+        // 클릭은 해요가 붙은 말(빌드해요 -> 바다해요)이
+        // 바뀌지 않게 어간으로 넣고, 해는 로그인해처럼
+        // 해가 붙은 말을 나눠 볼 수 있게 넣습니다.
+        // 사전에 있으면 확정 순간에 일찍 돌아가 교정 후보
+        // 계산도 하지 않으므로 키 반응도 늦어지지 않습니다.
+        "안돼", "되는", "로그인", "로그아웃", "이메일",
+        "식당", "가스", "동영상", "클라우드", "클라리넷",
+        "어댑터", "삼각대", "할일",
+        "빌드", "실행", "삭제", "추가", "선택", "클릭", "해",
+        // 검색해요 -> 감사해요, 설치해요 -> 소리해요,
+        // 복사해요 -> 보고해요, 업로드를 -> 앱로그를처럼
+        // 바뀌던 어간과, 추가를 넣은 뒤 충전기 -> 추가전기로
+        // 바뀌지 않게 충전도 함께 넣습니다.
+        "검색", "설치", "복사", "업로드", "충전",
+        // 기가 사전에 없어 충전+기로 나눠 볼 수 없으므로
+        // 충전기·복사기는 통째로 넣습니다. 안 넣으면
+        // 옆 모음 교환으로 충전가·복사가가 됩니다.
+        "충전기", "복사기",
+        // 흔한 말을 1527개 형태(맨말·조사·해요·해주세요·
+        // 입니다)로 검사해 제대로 쳤는데 바뀌던 말입니다.
+        // 예: 하늘 -> 한글, 주말 -> 정말, 문자은 -> 문제은,
+        // 카드은 -> 코드은, 블로그 -> 볼로그, 말해요 ->
+        // 마을해요, 설명해요 -> 설정해요, 축하합니다 ->
+        // 추가합니다. 어간을 넣으면 조사·해요·해주세요·
+        // 합니다가 붙은 형태도 나눠 볼 수 있어 함께
+        // 보호됩니다. 알아요·싸요·꺼요·갚아요·낮에·크다·
+        // 많다·달다·진짜요·아니에요·글쎄·행복하다·역시나·
+        // 혹시나는 나눠 볼 수 없어 통째로 넣습니다.
+        // 날씨·약국·칫솔·세탁기·답변·글쎄·진짜요는
+        // 받침+쌍자음 조합(낤시·야꾹·치쏠·세타끼·다뼌·
+        // 긄세·짅자요)을 다시 읽은 후보가 사전에 있어야
+        // 인정됩니다. 뒤·뒤쪽은 두ㅏ쪽 -> 뒤쪽 후보를
+        // 인정하고 제대로 친 뒤쪽도 보호합니다. 뒤쪽은
+        // 한 글자+한 글자라 나눠 보기에서 제외돼 통째로
+        // 넣습니다.
+        "날씨", "약국", "칫솔", "세탁기", "오토바이", "거실",
+        "다리", "하늘", "오전", "주말", "야근", "공유", "결제",
+        "이체", "블로그", "홈페이지", "축소", "회전",
+        "프로그래밍", "영상통화", "전화기", "수건", "소주",
+        "햄버거", "바나나", "열쇠", "부엌", "나무", "학생",
+        "여자", "수업", "산책", "마우스", "밝기", "진동",
+        "문자", "사전", "카드", "오류", "메모리",
+        "말", "한가", "피곤", "축하", "전송", "정지", "녹음",
+        "인쇄", "취소", "신청", "문의", "답변", "설명", "안내",
+        "운동", "운전", "요리", "세탁", "접수", "중요", "확실",
+        "분명", "뒤", "뒤쪽", "글씨", "말씨", "솜씨",
+        "알아요", "싸요", "꺼요", "갚아요", "낮에", "크다",
+        "많다", "달다", "진짜요", "아니에요", "글쎄",
+        "행복하다", "역시나", "혹시나",
+        // 위 단어를 넣은 뒤 새로 생긴 오교정입니다.
+        // 채소 -> 취소, 오후 -> 오류, 아이디 -> 아니뒤,
+        // 반찬에서 -> 바나나에서, 딸기에서 -> 다리에서,
+        // 누나에서 -> 문자에서, 맛없어요 -> 말없어요,
+        // 아파요 -> 알아요, 사요 -> 싸요, 청소해요 ->
+        // 축소해요, 학생입니다 -> 학생합니다.
+        // 입니다를 넣으면 학생입니다처럼 나눠 볼 수 있습니다.
+        "채소", "오후", "아이디", "잘라내기", "일시정지",
+        "반찬", "딸기", "누나", "청소", "입니다",
+        "맛없어요", "아파요",
+        // 사요를 사전에 넣으면 보여주세요 -> 보여줘사요처럼
+        // 뒤쪽 부품으로 쓰여 exactProtectedWords로 옮겼습니다.
+        // 눈사람 -> 누나사람, 챗봇 -> 채소볼, 써요 ->
+        // 수사요, 처음입니다 -> 다음입니다도 함께 막습니다.
+        "눈사람", "챗봇", "써요", "처음"
     ))
     words
 }
+
+// 통째로만 보호하고 나눠 보기의 뒤쪽 부품으로는 쓰지
+// 않는 말입니다. 할인을 사전에 넣으면 수정학인의 후보가
+// 수정확인·수정할인 둘로 갈려 스정학인 -> 수정확인이
+// 깨지고, 사요를 넣으면 보여주세요가 보여줘사요가
+// 됩니다. 앞쪽 부품(할인해요)과 조사 앞 어간(할인을)
+// 으로는 인정합니다.
+private val exactProtectedWords = setOf("할인", "사요")
 
 private fun isWeird(text: String): Boolean {
     for (c in text) {
@@ -536,6 +614,19 @@ fun correctWithPresses(
     // 적용하지 않습니다. 맞춤법은 추천 줄에서 골라야 바뀝니다.
     // 예전에는 쌍자음 기록만 있어도 "때무네"가 "때문에"로
     // 자동 교체됐습니다.
+    // 확정 순간에 앞뒤로 ㅋㅋ·ㅎㅎ가 붙은 말은 웃음 표현이라
+    // 낱자를 떼어 내지 않습니다. 예: 클라ㅋㅋ, 수정ㅋㅋ,
+    // ㅋㅋ클라가 클라·수정으로 바뀌던 것을 막습니다.
+    // 첫 ㅋ가 받침으로 합쳐져 글자만으로는 알 수 없어
+    // 누른 키 기록으로 봅니다.
+    if (autoOnly && final && presses.size >= 2) {
+        val laughter = setOf("ㅋ", "ㅎ")
+        val head = presses[0] == presses[1] && presses[0] in laughter
+        val tail = presses[presses.lastIndex] ==
+            presses[presses.lastIndex - 1] &&
+            presses[presses.lastIndex] in laughter
+        if (head || tail) return word
+    }
     if (!autoOnly) {
         val basic = correct(word)
         if (basic != word) return basic
@@ -549,6 +640,22 @@ fun correctWithPresses(
         // 추천 줄에서 골라야만 바뀝니다.
         for ((wrong, right) in koReplacements) {
             if (word == wrong && !isWeird(right)) return right
+        }
+        // 확정 순간에만, 첫 음절 모음이 빠진 입력을 낱자
+        // 떼어 내기·키 빼기보다 먼저 봅니다. 예: ㅋ보드에서
+        // 키 하나를 빼면 코드가 사전 단어라 먼저 돌아가
+        // 키보드로 고치지 못했고, ㅇㄴ됨은 앞 낱자를 떼어
+        // 내면 됨만 남아 안됨으로 고치지 못했습니다.
+        // 끼워 넣은 후보가 사전에 통째로 있을 때만 먼저
+        // 씁니다. 나눠지는 후보(ㄱ클라 -> 거클라)까지 먼저
+        // 쓰면 앞 낱자를 떼어 내는 기존 교정(ㄱ클라 -> 클라)이
+        // 깨집니다. 후보 수는 자리 수의 열여섯 배 남짓이라
+        // 확정 순간에도 키 반응을 늦추지 않습니다.
+        if (final && presses.size in 2..24) {
+            val inserted = singleVowelInsertCorrection(word, presses)
+            if (inserted != word && inserted in koDict) {
+                return inserted
+            }
         }
         // 확정 순간에만, 합쳐지지 못하고 끝에 홀로 남은 낱자
         // 하나를 떼어 냅니다. 예: 연결ㅇ -> 연결
@@ -630,6 +737,7 @@ fun correctWithPresses(
     // 사전 단어, 사전 단어 두 개를 붙여 친 말(수정확인),
     // 사전 단어+조사(여행은)는 제대로 친 말로 보고 그대로 둡니다.
     if (presses.size < 2 || word in koDict ||
+        word in exactProtectedWords ||
         isSegmentedDictWord(word) || isParticleSegmentedWord(word)
     ) {
         return word
@@ -716,7 +824,9 @@ fun correctWithPresses(
             candidatePresses[i] = swap
             val candidate = composePresses(candidatePresses)
             if (candidate == word || isWeird(candidate)) continue
-            if (candidate in koDict || isSegmentedDictWord(candidate) ||
+            if (candidate in koDict ||
+                candidate in exactProtectedWords ||
+                isSegmentedDictWord(candidate) ||
                 isParticleSegmentedWord(candidate)
             ) {
                 return candidate
@@ -770,6 +880,7 @@ fun correctWithPresses(
                             val candidate = composePresses(candidatePresses)
                             if (candidate != word && !isWeird(candidate) &&
                                 (candidate in koDict ||
+                                    candidate in exactProtectedWords ||
                                     isSegmentedDictWord(candidate) ||
                                     isParticleSegmentedWord(candidate))
                             ) {
@@ -780,6 +891,33 @@ fun correctWithPresses(
                 }
             }
             if (twoSwapFound.size == 1) return twoSwapFound.first()
+        }
+        // 확정 순간에만, 두 글자 ~줘 말의 첫 키를 옆 키로
+        // 잘못 누른 경우를 봅니다. 예: 래줘 -> 해줘
+        // 첫 키 교환을 두 글자 말 전체에 허용하면 고리 ->
+        // 소리처럼 제대로 친 말이 바뀌므로, 사전에 있는
+        // ~줘 후보가 하나로 좁혀질 때만 바꿉니다. 가줘·
+        // 사줘·봐줘·내줘처럼 제대로 친 말은 옆 키 후보가
+        // 사전에 없어 그대로 둡니다. 세 글자 이상(모여줘 ->
+        // 보여줘 같은 오교정)은 보지 않습니다.
+        if (final && word.length == 2 && word.endsWith("줘")) {
+            val firstPos = keyPositions[presses[0]]
+            if (firstPos != null) {
+                val found = mutableSetOf<String>()
+                for ((key, other) in keyPositions) {
+                    if (key == presses[0]) continue
+                    if (kotlin.math.abs(firstPos.first - other.first) > 1 ||
+                        kotlin.math.abs(firstPos.second - other.second) > 1.0
+                    ) continue
+                    val candidate = composePresses(
+                        listOf(key) + presses.drop(1)
+                    )
+                    if (candidate != word && candidate in koDict) {
+                        found.add(candidate)
+                    }
+                }
+                if (found.size == 1) return found.first()
+            }
         }
         // 확정 순간에만, 옆 모음을 여러 번 헷갈리고 낱자가
         // 섞인 입력을 봅니다. 예: 사바허ㅏㄱ인에서 -> 서버확인에서
@@ -896,7 +1034,9 @@ private fun singleVowelInsertCorrection(
             candidatePresses.add(i, key)
             val candidate = composePresses(candidatePresses)
             if (candidate != word && !isWeird(candidate) &&
-                (candidate in koDict || isSegmentedDictWord(candidate) ||
+                (candidate in koDict ||
+                    candidate in exactProtectedWords ||
+                    isSegmentedDictWord(candidate) ||
                     isParticleSegmentedWord(candidate))
             ) {
                 found.add(candidate)
@@ -953,7 +1093,8 @@ private fun isSegmentedDictWord(candidate: String): Boolean {
     // 뒤쪽이 한 글자뿐이면 앞쪽은 두 글자 이상이어야 합니다.
     for (i in 1 until candidate.length) {
         if (i == 1 && candidate.length - i < 2) continue
-        if (candidate.substring(0, i) in koDict &&
+        if ((candidate.substring(0, i) in koDict ||
+                candidate.substring(0, i) in exactProtectedWords) &&
             candidate.substring(i) in koDict
         ) {
             return true
@@ -974,7 +1115,8 @@ private fun isParticleSegmentedWord(candidate: String): Boolean {
     if (candidate.length < 3) return false
     if (candidate.takeLast(1) in particles) {
         val stem = candidate.dropLast(1)
-        if (stem in koDict || isSegmentedDictWord(stem)) return true
+        if (stem in koDict || stem in exactProtectedWords ||
+            isSegmentedDictWord(stem)) return true
     }
     // 에서·으로처럼 두 글자 조사도 봅니다.
     // 예: 서버확인+에서, 자동으로(자동+으로)
@@ -985,7 +1127,8 @@ private fun isParticleSegmentedWord(candidate: String): Boolean {
         candidate.takeLast(2) in twoCharParticles
     ) {
         val stem = candidate.dropLast(2)
-        if (stem in koDict || isSegmentedDictWord(stem)) return true
+        if (stem in koDict || stem in exactProtectedWords ||
+            isSegmentedDictWord(stem)) return true
     }
     return false
 }
@@ -1098,8 +1241,8 @@ private fun reinterpretDoubleConsonant(
         presses[i] == presses[i + 1] && doubleMap.containsKey(presses[i])
     }
     if (!hasDoublePress) return word
-    if (word in koDict || isSegmentedDictWord(word) ||
-        isParticleSegmentedWord(word)
+    if (word in koDict || word in exactProtectedWords ||
+        isSegmentedDictWord(word) || isParticleSegmentedWord(word)
     ) {
         return word
     }
@@ -1108,6 +1251,34 @@ private fun reinterpretDoubleConsonant(
     for (i in 0 until word.length - 1) {
         val first = HangulComposer.decompose(word[i]) ?: continue
         val second = HangulComposer.decompose(word[i + 1]) ?: continue
+        // 겹받침 뒤에 같은 단자음 초성이 온 경우입니다.
+        // 날씨(ㄴㅏㄹㅅㅅㅣ)는 첫 ㅅ이 겹받침 ㄽ으로
+        // 합쳐져 낤시가 되고, 글쎄·진짜요도 긄세·짅자요가
+        // 됩니다. 겹받침의 뒤 자음을 쌍자음 초성으로
+        // 넘긴 후보가 사전에 있을 때만 인정합니다.
+        // 값싸다처럼 겹받침이 원래 받침인 말은 후보
+        // (갑싸다)가 사전에 없어 그대로 둡니다.
+        val split = HangulComposer.splitJongseong(first.third)
+        if (split != null && second.first == split.second &&
+            doubleMap.containsKey(split.second)
+        ) {
+            val candidate = word.substring(0, i) +
+                HangulComposer.compose(
+                    first.first, first.second, split.first
+                ) +
+                HangulComposer.compose(
+                    doubleMap.getValue(split.second),
+                    second.second, second.third
+                ) +
+                word.substring(i + 2)
+            if (candidate != word &&
+                (candidate in koDict || isSegmentedDictWord(candidate) ||
+                    isParticleSegmentedWord(candidate))
+            ) {
+                found.add(candidate)
+            }
+            continue
+        }
         if (first.third.isNotEmpty()) continue
         val single = singleOf[second.first] ?: continue
         val candidates = mutableListOf(
@@ -1246,7 +1417,8 @@ private fun generalFinalCorrection(
     presses: List<String>,
     deadline: Long = System.currentTimeMillis() + 40
 ): String {
-    if (word.length < 2 || word in koDict) return word
+    if (word.length < 2 || word in koDict ||
+        word in exactProtectedWords) return word
     if (isSegmentedDictWord(word) || isParticleSegmentedWord(word)) {
         return word
     }
