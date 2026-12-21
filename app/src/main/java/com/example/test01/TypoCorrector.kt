@@ -313,6 +313,11 @@ private val koDict: Set<String> by lazy {
         // 실제·전체·세계·대로·이제)와 겹치는 제대로 된 말이라
         // 보호용으로 함께 넣습니다.
         "노래", "플레이", "재생", "액기스", "엑기스", "틀어줘",
+        // 플레이스는 플레이+수(사전 단어 두 개)로 나눠지는
+        // 플레이수로 옆 모음 교환돼 제대로 쳐도 바뀌었습니다.
+        // 사전에 넣으면 플레이스는 그대로 두고, ㅡ 대신 ㅜ를
+        // 누른 플레이수는 플레이스로 고쳐집니다.
+        "플레이스",
         "근대", "네일", "실재", "전채", "세개", "데로", "이재",
         // 자주 쓰는 말입니다. 사전에 있어야 시안성 -> 시인성,
         // 업그렝드 -> 업그레이드, 통핮앱 -> 통합앱 후보를
@@ -423,7 +428,15 @@ private val koDict: Set<String> by lazy {
         // 자리는 정리를 넣은 뒤 자리 -> 정리가 돼 함께
         // 넣습니다. 사전에 있으면 확정 순간에 일찍
         // 돌아갑니다.
-        "정리", "심리", "우리", "일반", "자리"
+        "정리", "심리", "우리", "일반", "자리",
+        // 제대로 친 흔한 말이 사전에 없어 바뀌던 말입니다.
+        // 이것도 -> 왜것도, 이것에서 -> 있어에서,
+        // 이것해줘 -> 에서해줘, 응암에서 -> 은아마에서.
+        // 이것을 넣으면 이것도·이것에서·이것해줘를 나눠 볼
+        // 수 있어 함께 보호되고, 응암은 조사 붙은 형태가
+        // 보호됩니다. 이것도까지 넣어야 붙여 친 이것도해줘가
+        // 이것해줘로 도를 잃지 않습니다.
+        "이것", "이것도", "응암"
     ))
     words
 }
@@ -766,6 +779,16 @@ fun correctWithPresses(
         val extra = extraSyllableBeforeParticleCorrection(word)
         if (extra != word) return extra
     }
+    // 확정 순간에만, 붙여 친 두 단어로 나눠지는 말의 마지막
+    // 음절 모음을 옆 키로 잘못 누른 경우를 아래 보호보다
+    // 먼저 봅니다. 예: 플레이수 -> 플레이스 (플레이+수로
+    // 나눠져 보호에 걸리지만, 마지막 ㅜ를 ㅡ로 바꾸면 사전
+    // 단어 플레이스가 됩니다). 조건은
+    // segmentedFinalVowelSwapCorrection에 좁혀 뒀습니다.
+    if (autoOnly && final) {
+        val segmentedSwap = segmentedFinalVowelSwapCorrection(word)
+        if (segmentedSwap != word) return segmentedSwap
+    }
     // 사전 단어, 사전 단어 두 개를 붙여 친 말(수정확인),
     // 사전 단어+조사(여행은)는 제대로 친 말로 보고 그대로 둡니다.
     if (presses.size < 2 || word in koDict ||
@@ -992,6 +1015,21 @@ fun correctWithPresses(
             val inserted = singleVowelInsertCorrection(word, presses)
             if (inserted != word) return inserted
         }
+        // 확정 순간에만, 낱자 하나 앞말 자체에 오타가 있는
+        // 경우를 봅니다. 예: 자도으로ㅜ해줘 -> 자동으로 해줘,
+        // 자도으로ㅜ -> 자동으로. 전체를 일반 교정으로 보면
+        // 낱자까지 포함해 후보가 수만 개로 늘어 40ms 마감에
+        // 걸릴 수 있지만, 앞말만 보면 자도으로 -> 자동으로
+        // 후보가 첫 단계에서 하나로 좁혀집니다. 낱자 섞임
+        // 교정(adjacentVowelStrayCorrection) 뒤에 둬서
+        // 사바허ㅏㄱ인에서 같은 기존 교정이 먼저 봅니다.
+        // 마감 시간은 위와 같은 deadline을 공유합니다.
+        if (final) {
+            val straySplit = strayJamoCorrectableSplitCorrection(
+                word, deadline
+            )
+            if (straySplit != word) return straySplit
+        }
         // 옆 모음 교환 + 일반 교정 조합은 targeted 교정(낱자 섞임,
         // 쌍자음 재해석, 빠진 모음) 뒤에 봅니다. 먼저 돌리면
         // 40ms를 다 써서 정답인 targeted 교정까지 도달하지 못합니다.
@@ -1083,6 +1121,53 @@ private fun strayJamoSplitCorrection(word: String): String {
 }
 
 /**
+ * 낱자 하나 앞말 자체에 오타가 있는 입력을 나눕니다.
+ * 예: 자도으로ㅜ해줘 -> 자동으로 해줘, 자도으로ㅜ -> 자동으로
+ *
+ * strayJamoSplitCorrection은 앞뒤가 모두 사전 말일 때만
+ * 나눕니다. 앞말에 오타까지 있으면(자도으로) 전체를 일반
+ * 교정으로 봐야 해서 낱자를 포함한 후보가 수만 개로
+ * 늘어나고 40ms 마감에 걸려 고치지 못할 수 있습니다.
+ * 그래서 낱자가 정확히 하나이고, 뒷말이 사전 말이거나
+ * 낱자가 맨 끝에 있을 때만, 앞말만 따로 일반 교정으로
+ * 봅니다. 앞말을 띄어 쳤으면 어차피 같은 교정이 적용되는
+ * 경우(자도으로 해줘 -> 자동으로 해줘)만 인정하므로
+ * 제대로 친 말은 바뀌지 않습니다. 앞말이 이미 사전
+ * 말이면 위 strayJamoSplitCorrection·끝 낱자 떼어 내기가
+ * 먼저 처리하므로 여기서 보지 않습니다. 앞말이 세 글자
+ * 미만이면 맥락 없이 고치지 않습니다(두ㅏ쪽은 기존
+ * 교정이 뒤쪽으로 고칩니다).
+ */
+private fun strayJamoCorrectableSplitCorrection(
+    word: String,
+    deadline: Long
+): String {
+    val strayIndexes = word.indices.filter {
+        word[it].code in 0x3131..0x3163
+    }
+    if (strayIndexes.size != 1) return word
+    val index = strayIndexes.first()
+    val left = word.substring(0, index)
+    val right = word.substring(index + 1)
+    if (left.length < 3 || isWeird(left)) return word
+    fun recognized(part: String): Boolean =
+        part in koDict || part in exactProtectedWords ||
+            isSegmentedDictWord(part) ||
+            isParticleSegmentedWord(part)
+    if (right.isNotEmpty() &&
+        (right.length < 2 || isWeird(right) || !recognized(right))
+    ) {
+        return word
+    }
+    if (recognized(left)) return word
+    val corrected = generalFinalCorrection(
+        left, HangulComposer.pressesFor(left), deadline
+    )
+    if (corrected == left || !recognized(corrected)) return word
+    return if (right.isEmpty()) corrected else "$corrected $right"
+}
+
+/**
  * 조사 앞에 여분 음절이 하나 낀 입력을 고칩니다.
  * 예: 연결나이 -> 연결이
  *
@@ -1142,6 +1227,48 @@ private fun extraSyllableBeforeParticleCorrection(
     } else {
         word
     }
+}
+
+/**
+ * 붙여 친 두 단어로 나눠지는 말의 마지막 음절 모음을
+ * 옆 키로 잘못 누른 입력을 고칩니다.
+ * 예: 플레이수 -> 플레이스 (플레이+수)
+ *
+ * 나눠지는 말은 아래 보호 검사에서 제대로 친 말로 보고
+ * 그대로 두므로, 마지막 음절 모음 하나만 옆 모음으로
+ * 바꿔 사전에 통째로 있는 단어가 될 때만 먼저 봅니다.
+ * 후보가 사전 단어 두 개로 나눠지는 경우까지 인정하면
+ * 제대로 친 플레이스가 플레이수(플레이+수)로 바뀌는
+ * 반대 오교정이 생기므로, 후보는 사전에 통째로 있을
+ * 때만 인정하고 하나로 좁혀질 때만 바꿉니다. 원래 말이
+ * 사전에 통째로 있으면 보지 않고, 두 글자 말도 보지
+ * 않습니다. 검사는 마지막 음절 모음 교환 세 개 남짓이라
+ * 확정 순간에도 키 반응을 늦추지 않습니다.
+ */
+private fun segmentedFinalVowelSwapCorrection(
+    word: String
+): String {
+    if (word.length < 3) return word
+    if (word in koDict || word in exactProtectedWords) return word
+    if (!isSegmentedDictWord(word)) return word
+    val last = HangulComposer.decompose(word.last()) ?: return word
+    val adjacentVowelSwap = mapOf(
+        "ㅔ" to listOf("ㅣ", "ㅐ"), "ㅣ" to listOf("ㅔ", "ㅏ"),
+        "ㅐ" to listOf("ㅔ"),
+        "ㅡ" to listOf("ㅜ", "ㅏ", "ㅗ"), "ㅜ" to listOf("ㅡ", "ㅗ"),
+        "ㅏ" to listOf("ㅓ", "ㅡ", "ㅣ"), "ㅓ" to listOf("ㅏ"),
+        "ㅗ" to listOf("ㅡ", "ㅜ")
+    )
+    val found = mutableSetOf<String>()
+    for (swap in adjacentVowelSwap[last.second].orEmpty()) {
+        val candidate = word.dropLast(1) + HangulComposer.compose(
+            last.first, swap, last.third
+        )
+        if (candidate != word && candidate in koDict) {
+            found.add(candidate)
+        }
+    }
+    return if (found.size == 1) found.first() else word
 }
 
 /**
