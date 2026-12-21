@@ -985,37 +985,6 @@ fun correctWithPresses(
             val batchim = batchimAdjacentInitialCorrection(word)
             if (batchim != word) return batchim
         }
-        // 확정 순간에만, 세 글자 이상 말의 첫 초성이 옆 키로
-        // 잘못 눌린 경우를 봅니다. 예: 거버쪽 -> 서버쪽
-        // 원래 말이 사전·나눠지는 말·조사 붙은 말이면 제대로
-        // 친 말로 보고 건드리지 않고, 후보가 하나로 좁혀질
-        // 때만 바꿉니다. 후보는 옆 키 열 개 남짓이라 확정
-        // 순간에도 키 반응을 늦추지 않습니다.
-        if (final && word.length == 3 && word !in koDict &&
-            !isSegmentedDictWord(word) &&
-            !isParticleSegmentedWord(word)
-        ) {
-            val firstPos = keyPositions[presses[0]]
-            if (firstPos != null) {
-                val found = mutableSetOf<String>()
-                for ((key, other) in keyPositions) {
-                    if (key == presses[0]) continue
-                    if (!HangulComposer.isConsonant(key[0])) continue
-                    if (kotlin.math.abs(firstPos.first - other.first) > 1 ||
-                        kotlin.math.abs(firstPos.second - other.second) > 1.0
-                    ) continue
-                    val candidate = composePresses(
-                        listOf(key) + presses.drop(1)
-                    )
-                    if (candidate != word && !isWeird(candidate) &&
-                        candidate in koDict
-                    ) {
-                        found.add(candidate)
-                    }
-                }
-                if (found.size == 1) return found.first()
-            }
-        }
         // 확정 순간에만, 옆 모음을 여러 번 헷갈리고 낱자가
         // 섞인 입력을 봅니다. 예: 사바허ㅏㄱ인에서 -> 서버확인에서
         if (final) {
