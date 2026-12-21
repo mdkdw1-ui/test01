@@ -1008,8 +1008,7 @@ fun correctWithPresses(
                         listOf(key) + presses.drop(1)
                     )
                     if (candidate != word && !isWeird(candidate) &&
-                        (candidate in koDict ||
-                            isSegmentedDictWord(candidate))
+                        candidate in koDict
                     ) {
                         found.add(candidate)
                     }
