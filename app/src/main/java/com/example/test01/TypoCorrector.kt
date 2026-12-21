@@ -1056,7 +1056,7 @@ fun correctWithPresses(
         // 원래 말이 사전·나눠지는 말·조사 붙은 말이면 제대로
         // 친 말로 보고 건드리지 않고, 후보가 하나로 좁혀질
         // 때만 바꿉니다.
-        if (final && word.length == 3 && word !in koDict &&
+        if (final && word.length == 3 && word.endsWith("쪽") && word !in koDict &&
             !isSegmentedDictWord(word) &&
             !isParticleSegmentedWord(word)
         ) {
