@@ -462,7 +462,14 @@ private val koDict: Set<String> by lazy {
         // 재미만처럼 만이 붙은 말을 나눠 볼 수 있습니다.
         // 틀은 부품으로 넣으면 틀려가
         // 틀로서로 바뀌어 기본틀만 통째로 넣습니다.
-        "저것", "그거", "내것", "만", "만을"
+        "저것", "그거", "내것", "만", "만을",
+        // 없는은 있는과 짝인 말로, 없는지처럼 지가 붙은
+        // 형태를 나눠 볼 수 있게 넣습니다. 대명사는 사전
+        // 부품으로 넣으면 연결나이 -> 연결이가 깨지고
+        // 나만 -> 나무나가 돼 exactProtectedWords에 둡니다.
+        "없는"
+        // 정도는 사전 부품으로 넣으면 들릴정도 ->
+        // 들리정도가 돼 exactProtectedWords에 둡니다.
     ))
     words
 }
@@ -473,7 +480,23 @@ private val koDict: Set<String> by lazy {
 // 깨지고, 사요를 넣으면 보여주세요가 보여줘사요가
 // 됩니다. 앞쪽 부품(할인해요)과 조사 앞 어간(할인을)
 // 으로는 인정합니다.
-private val exactProtectedWords = setOf("할인", "사요")
+// 대명사 나·너·저·네도 여기에 둡니다. 사전에 없어
+// 나한테 -> 내한테, 너한테 -> 내한테, 저한테 -> 더한테,
+// 나에게 -> 내에게처럼 제대로 친 말이 옆 모음 교환으로
+// 바뀌었습니다. 앞쪽 부품·조사 앞 어간으로는 인정해
+// 한테·에게가 붙은 형태가 보호되지만, 뒤쪽 부품으로는
+// 쓰지 않아 나만 -> 나무나 같은 후보는 인정되지 않고,
+// 연결나이의 나도 사전 단어가 아니라 연결이 교정이
+// 그대로 됩니다.
+// 정도도 여기에 둡니다. 사전에 없어 정도가 ->
+// 저에다가(저+에다가 후보), 정도에서 -> 절대에서처럼
+// 제대로 친 말이 바뀌었습니다. 앞쪽 부품·조사 앞
+// 어간으로는 인정해 정도가·정도에서·정도해요가
+// 보호되지만, 뒤쪽 부품으로는 쓰지 않아 들릴정도 ->
+// 들리정도 같은 후보는 인정되지 않습니다.
+private val exactProtectedWords = setOf(
+    "할인", "사요", "나", "너", "저", "네", "정도"
+)
 
 // 동사 활용형처럼 통째로만 인정하고, 나눠 보기의 앞쪽·뒤쪽
 // 부품으로는 쓰지 않는 말입니다. 사전(koDict)에 부품으로
@@ -610,7 +633,11 @@ private fun levenshteinAtMost(a: String, b: String, maxDist: Int): Int {
 }
 
 fun completions(prefix: String): List<String> {
-    if (prefix.length < 2) return emptyList()
+    // 한 글자만 쳐도 완성 후보를 보여줍니다. 예: 확 -> 확인
+    // 완성형은 자동 교체하지 않고 추천 줄에서 골라야 하므로,
+    // 제대로 친 한 글자가 바뀌는 일은 없습니다. 사전이
+    // 수백 개라 배경 스레드 추천 계산에서 부담이 없습니다.
+    if (prefix.isEmpty()) return emptyList()
     return koDict.filter { it.startsWith(prefix) && it != prefix }
         .sortedBy { it.length }.take(4)
 }
@@ -697,6 +724,16 @@ fun correctWithPresses(
         val basic = correct(word)
         if (basic != word) return basic
     } else if (isWeird(word)) {
+        // 확정 순간에만, 낱자 하나가 두 말 사이에 낀 경우를
+        // 낱자 다시 합치기보다 먼저 봅니다. 예: 확인ㅡ수정
+        // 합치기부터 하면 받침 ㄴ 뒤 ㅡ가 느로 합쳐져
+        // 확이느수정이 되고, 나한테ㅡ들릴랑말랑처럼 앞말이
+        // 사전 말이면 낱자를 스페이스로 바꾸는 편이 맞습니다.
+        // 조건은 strayJamoSplitCorrection에 좁혀 뒀습니다.
+        if (final) {
+            val split = strayJamoSplitCorrection(word)
+            if (split != word) return split
+        }
         val normalized = normalizeJamo(word)
         if (normalized != word && !isWeird(normalized)) return normalized
         // 조합 안 된 자모가 섞인 단어는 이미 깨진 입력이라,
@@ -707,15 +744,8 @@ fun correctWithPresses(
         for ((wrong, right) in koReplacements) {
             if (word == wrong && !isWeird(right)) return right
         }
-        // 확정 순간에만, 낱자 하나가 두 말 사이에 낀 경우를
-        // 봅니다. 예: 끊긴다고ㅜ하고 -> 끊긴다고 하고
-        // 낱자 앞뒤가 각각 사전에 있는 말일 때만 낱자를
-        // 스페이스로 바꿉니다. 한쪽이라도 사전에 없으면
-        // 아래 기존 교정으로 넘깁니다(두ㅏ쪽 -> 뒤쪽 등).
-        if (final) {
-            val split = strayJamoSplitCorrection(word)
-            if (split != word) return split
-        }
+        // 낱자 하나가 두 말 사이에 낀 경우는 위에서
+        // 낱자 다시 합치기보다 먼저 봤습니다.
         // 확정 순간에만, 첫 음절 모음이 빠진 입력을 낱자
         // 떼어 내기·키 빼기보다 먼저 봅니다. 예: ㅋ보드에서
         // 키 하나를 빼면 코드가 사전 단어라 먼저 돌아가
@@ -845,7 +875,8 @@ fun correctWithPresses(
     if (presses.size < 2 || word in koDict ||
         word in exactProtectedWords ||
         word in wholeOnlyProtectedWords ||
-        isSegmentedDictWord(word) || isParticleSegmentedWord(word)
+        isSegmentedDictWord(word) || isParticleSegmentedWord(word) ||
+        isNeunjiDeunjiForm(word)
     ) {
         return word
     }
@@ -1208,21 +1239,77 @@ fun correctWithPresses(
  * 예: 두ㅏ쪽은 앞말 두가 사전에 없어 여기서 나누지 않고
  * 뒤쪽 교정으로 넘어갑니다. 검사는 낱자 위치 한 번만
  * 보므로 확정 순간에도 키 반응을 늦추지 않습니다.
+ *
+ * 스페이스 바로 옆 키인 ㅜ·ㅡ가 낀 경우는 한 가지 더
+ * 봅니다. 앞말이 사전 말이고 뒷말이 두 글자 이상이면,
+ * 뒷말이 사전에 없어도 스페이스를 잘못 눌러 ㅜ·ㅡ가
+ * 낀 것으로 보고 나눕니다. 예: 나한테ㅡ들릴랑말랑 ->
+ * 나한테 들릴랑말랑 (들릴랑말랑은 사전에 없는 말입니다).
+ * 뒷말 자체에 모음이 하나 빠져 낱자가 섞였으면, 빠진
+ * 모음을 끼워 넣은 후보가 하나로 좁혀지고 사전 말일
+ * 때만 그 후보로 나눕니다. 예: 거ㅜ이ㅆㄴㄴ지 ->
+ * 거 있는지. 앞말이 사전 말이 아니면 보지 않으므로
+ * 자도으로ㅜ해줘 같은 기존 교정은 그대로입니다.
  */
 private fun strayJamoSplitCorrection(word: String): String {
     val strayIndexes = word.indices.filter {
         word[it].code in 0x3131..0x3163
     }
-    if (strayIndexes.size != 1) return word
+    // 낱자가 여럿이어도 스페이스 옆 키 ㅜ·ㅡ 위치에서
+    // 나눌 수 있으면 봅니다. 예: 거ㅜ이ㅆㄴㄴ지
+    // (ㅜ 뒤 뒷말에도 낱자가 섞여 있습니다)
+    if (strayIndexes.size != 1) {
+        for (splitIndex in strayIndexes) {
+            if (word[splitIndex] != 'ㅜ' &&
+                word[splitIndex] != 'ㅡ'
+            ) {
+                continue
+            }
+            val splitLeft = word.substring(0, splitIndex)
+            val splitRight = word.substring(splitIndex + 1)
+            if (splitLeft.isEmpty() || splitRight.length < 2 ||
+                isWeird(splitLeft)
+            ) {
+                continue
+            }
+            fun splitRecognized(part: String): Boolean =
+                part in koDict || part in exactProtectedWords ||
+                    part in wholeOnlyProtectedWords ||
+                    isSegmentedDictWord(part) ||
+                    isParticleSegmentedWord(part) ||
+                    isNeunjiDeunjiForm(part)
+            val leftOk = if (splitLeft.length >= 2) {
+                splitRecognized(splitLeft)
+            } else {
+                (splitLeft in koDict ||
+                    splitLeft in exactProtectedWords) &&
+                    splitLeft !in particles
+            }
+            if (!leftOk || !isWeird(splitRight)) continue
+            val splitPresses = pressesForStrayPart(splitRight)
+            if (splitPresses.size > 16) continue
+            val corrected = singleVowelInsertCorrection(
+                splitRight, splitPresses
+            )
+            if (corrected != splitRight &&
+                splitRecognized(corrected)
+            ) {
+                return "$splitLeft $corrected"
+            }
+        }
+        return word
+    }
     val index = strayIndexes.first()
     val left = word.substring(0, index)
     val right = word.substring(index + 1)
     if (left.isEmpty() || right.isEmpty()) return word
-    if (isWeird(left) || isWeird(right)) return word
+    if (isWeird(left)) return word
     fun recognized(part: String): Boolean =
         part in koDict || part in exactProtectedWords ||
+            part in wholeOnlyProtectedWords ||
             isSegmentedDictWord(part) ||
-            isParticleSegmentedWord(part)
+            isParticleSegmentedWord(part) ||
+            isNeunjiDeunjiForm(part)
     // 한쪽이 한 글자여도 사전에 있는 말이고 조사가 아니면
     // 나눕니다. 예: 유튜브의ㅜ내 -> 유튜브의 내
     // 조사 한 글자(연결ㅇ이의 이)까지 나누면 붙여 친
@@ -1231,13 +1318,114 @@ private fun strayJamoSplitCorrection(word: String): String {
         if (part.length >= 2) {
             recognized(part)
         } else {
-            part in koDict && part !in particles
+            (part in koDict || part in exactProtectedWords) &&
+                part !in particles
         }
-    return if (sideOk(left) && sideOk(right)) {
-        "$left $right"
+    if (!isWeird(right) && sideOk(left) && sideOk(right)) {
+        return "$left $right"
+    }
+    // 스페이스 옆 키 ㅜ·ㅡ가 낀 경우입니다. 앞말은 사전
+    // 말이어야 하고, 뒷말은 두 글자 이상이어야 합니다.
+    // 한 글자 뒷말(두ㅜ쪽의 쪽)까지 나누면 뒤쪽처럼
+    // 한 말로 고쳐야 할 입력이 끊어집니다.
+    if (word[index] != 'ㅜ' && word[index] != 'ㅡ') return word
+    if (!sideOk(left) || right.length < 2) return word
+    if (!isWeird(right)) return "$left $right"
+    // 뒷말에 모음이 하나 빠진 경우입니다. 후보 계산이
+    // 길어지지 않게 뒷말 키 수를 제한합니다.
+    val rightPresses = pressesForStrayPart(right)
+    if (rightPresses.size > 16) return word
+    val corrected = singleVowelInsertCorrection(right, rightPresses)
+    return if (corrected != right && recognized(corrected)) {
+        "$left $corrected"
     } else {
         word
     }
+}
+
+/**
+ * 낱자가 섞인 뒷말의 키 기록을 만듭니다.
+ * HangulComposer.pressesFor는 백스페이스용으로 ㅆ을
+ * ㅅㅅ로 풀어, 그대로 다시 합치면 이ㅆㄴㄴ지가
+ * 이ㅆ는지처럼 낱자가 남아 빠진 모음 후보를 인정하지
+ * 못합니다. 쌍자음은 키 하나로 두고, 복합모음과
+ * 겹받침만 성분으로 풉니다.
+ */
+private fun pressesForStrayPart(part: String): List<String> {
+    val vowelSplit = mapOf(
+        "ㅘ" to listOf("ㅗ", "ㅏ"), "ㅙ" to listOf("ㅗ", "ㅐ"),
+        "ㅚ" to listOf("ㅗ", "ㅣ"), "ㅝ" to listOf("ㅜ", "ㅓ"),
+        "ㅞ" to listOf("ㅜ", "ㅔ"), "ㅟ" to listOf("ㅜ", "ㅣ"),
+        "ㅢ" to listOf("ㅡ", "ㅣ"), "ㅑ" to listOf("ㅏ", "ㅏ"),
+        "ㅒ" to listOf("ㅐ", "ㅐ"), "ㅕ" to listOf("ㅓ", "ㅓ"),
+        "ㅖ" to listOf("ㅔ", "ㅔ"), "ㅛ" to listOf("ㅗ", "ㅗ"),
+        "ㅠ" to listOf("ㅜ", "ㅜ")
+    )
+    val jongSplit = mapOf(
+        "ㄳ" to listOf("ㄱ", "ㅅ"), "ㄵ" to listOf("ㄴ", "ㅈ"),
+        "ㄶ" to listOf("ㄴ", "ㅎ"), "ㄺ" to listOf("ㄹ", "ㄱ"),
+        "ㄻ" to listOf("ㄹ", "ㅁ"), "ㄼ" to listOf("ㄹ", "ㅂ"),
+        "ㄽ" to listOf("ㄹ", "ㅅ"), "ㄾ" to listOf("ㄹ", "ㅌ"),
+        "ㄿ" to listOf("ㄹ", "ㅍ"), "ㅀ" to listOf("ㄹ", "ㅎ"),
+        "ㅄ" to listOf("ㅂ", "ㅅ")
+    )
+    val presses = mutableListOf<String>()
+    for (ch in part) {
+        val dec = HangulComposer.decompose(ch)
+        if (dec != null) {
+            presses.add(dec.first)
+            presses.addAll(vowelSplit[dec.second] ?: listOf(dec.second))
+            if (dec.third.isNotEmpty()) {
+                presses.addAll(jongSplit[dec.third] ?: listOf(dec.third))
+            }
+        } else {
+            presses.addAll(
+                vowelSplit[ch.toString()] ?: listOf(ch.toString())
+            )
+        }
+    }
+    return presses
+}
+
+/**
+ * -는지·-든지 어미가 붙은 형태인지 봅니다.
+ * 예: 있는지, 없는지, 오는지, 있든지
+ *
+ * 어간이 사전에 없어도 제대로 친 말로 보고 그대로
+ * 둡니다. 예전에는 있는지 -> 있든지, 없는지 -> 없든지,
+ * 오는지 -> 왜든지, 아는지 -> 안든지처럼 제대로 친
+ * 말이 옆 키 후보로 바뀌었습니다. 후보를 인정하는
+ * 쪽이 아니라 원래 말을 보호하고 나눈 뒷말을
+ * 인정하는 쪽에만 쓰므로, 다른 말이 -는지 형태로
+ * 바뀌는 일은 없습니다.
+ * 대신 -는지로 끝나는 오타는 자동 교정하지 않습니다.
+ */
+private fun isNeunjiDeunjiForm(candidate: String): Boolean {
+    if (candidate.length < 3 || isWeird(candidate)) return false
+    if (candidate.endsWith("는지") ||
+        candidate.endsWith("든지")
+    ) {
+        return true
+    }
+    // -는지 뒤에 조사·해요가 붙은 형태도 봅니다.
+    // 예: 없는지해요, 있는지에서
+    // 안 보면 없는지해요 -> 없는해요처럼 지가 떨어져
+    // 나갑니다.
+    val suffixes = setOf(
+        "에서", "으로", "에게", "한테", "부터", "까지",
+        "처럼", "보다", "해요", "입니다",
+        "은", "는", "이", "가", "을", "를", "의",
+        "도", "에", "만", "로", "와", "과", "랑"
+    )
+    for (ending in listOf("는지", "든지")) {
+        val index = candidate.lastIndexOf(ending)
+        if (index >= 1 &&
+            candidate.substring(index + ending.length) in suffixes
+        ) {
+            return true
+        }
+    }
+    return false
 }
 
 /**
@@ -1844,6 +2032,15 @@ private val particles = setOf(
 private fun isParticleSegmentedWord(candidate: String): Boolean {
     if (candidate.length < 3) return false
     if (candidate.takeLast(1) in particles) {
+        val stem = candidate.dropLast(1)
+        if (stem in koDict || stem in exactProtectedWords ||
+            isSegmentedDictWord(stem)) return true
+    }
+    // -는지 어미도 봅니다. 예: 있는+지, 없는+지
+    // 어간(있는·없는)이 사전에 있을 때만 인정합니다.
+    // 거ㅜ이ㅆㄴㄴ지처럼 모음이 빠진 뒷말을 고친 후보
+    // (있는지)를 인정하는 데 씁니다.
+    if (candidate.length >= 3 && candidate.endsWith("는지")) {
         val stem = candidate.dropLast(1)
         if (stem in koDict || stem in exactProtectedWords ||
             isSegmentedDictWord(stem)) return true
