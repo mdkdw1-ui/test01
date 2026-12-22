@@ -475,6 +475,20 @@ private val koDict: Set<String> by lazy {
 // 으로는 인정합니다.
 private val exactProtectedWords = setOf("할인", "사요")
 
+// 동사 활용형처럼 통째로만 인정하고, 나눠 보기의 앞쪽·뒤쪽
+// 부품으로는 쓰지 않는 말입니다. 사전(koDict)에 부품으로
+// 넣으면 줄여요 -> 줄여왜(줄여+왜), 즐거운 -> 즐겨은
+// (즐겨+은), 줄여서 -> 줄여에서처럼 제대로 친 활용형이
+// 부품 조합 후보로 바뀌었습니다. 통째로만 인정하면
+// 즐여줘 -> 줄여줘(ㅡ 대신 옆 키 ㅜ), 즐여 -> 줄여,
+// ㄷㄹ릴 -> 들릴(빠진 ㅡ 끼워 넣기) 후보는 기존 일반
+// 로직이 그대로 인정하고, 제대로 친 줄여·즐겨·줄여줘·
+// 들릴은 보호 검사에서 돌아갑니다. 즐겨는 즐기다의
+// 활용형이라 줄여와 헷갈리면 안 돼 함께 넣습니다.
+private val wholeOnlyProtectedWords = setOf(
+    "줄여", "즐겨", "줄여줘", "들릴"
+)
+
 private fun isWeird(text: String): Boolean {
     for (c in text) {
         if (c in 'ㄱ'..'ㅣ') return true // 조합 안 된 자모
@@ -714,7 +728,10 @@ fun correctWithPresses(
         // 확정 순간에도 키 반응을 늦추지 않습니다.
         if (final && presses.size in 2..24) {
             val inserted = singleVowelInsertCorrection(word, presses)
-            if (inserted != word && inserted in koDict) {
+            if (inserted != word &&
+                (inserted in koDict ||
+                    inserted in wholeOnlyProtectedWords)
+            ) {
                 return inserted
             }
         }
@@ -827,6 +844,7 @@ fun correctWithPresses(
     // 사전 단어+조사(여행은)는 제대로 친 말로 보고 그대로 둡니다.
     if (presses.size < 2 || word in koDict ||
         word in exactProtectedWords ||
+        word in wholeOnlyProtectedWords ||
         isSegmentedDictWord(word) || isParticleSegmentedWord(word)
     ) {
         return word
@@ -928,6 +946,7 @@ fun correctWithPresses(
             if (candidate == word || isWeird(candidate)) continue
             if (candidate in koDict ||
                 candidate in exactProtectedWords ||
+                candidate in wholeOnlyProtectedWords ||
                 isSegmentedDictWord(candidate) ||
                 isParticleSegmentedWord(candidate)
             ) {
@@ -983,6 +1002,7 @@ fun correctWithPresses(
                             if (candidate != word && !isWeird(candidate) &&
                                 (candidate in koDict ||
                                     candidate in exactProtectedWords ||
+                                    candidate in wholeOnlyProtectedWords ||
                                     isSegmentedDictWord(candidate) ||
                                     isParticleSegmentedWord(candidate))
                             ) {
@@ -1485,6 +1505,7 @@ private fun segmentedAnyVowelSwapCorrection(
 /** 후보가 사전에 통째로 있거나 사전 단어 두 개로 나뉘는지 봅니다. */
 private fun isStronglyRecognized(candidate: String): Boolean =
     candidate in koDict || candidate in exactProtectedWords ||
+        candidate in wholeOnlyProtectedWords ||
         isSegmentedDictWord(candidate)
 
 /**
@@ -1744,6 +1765,7 @@ private fun singleVowelInsertCorrection(
             if (candidate != word && !isWeird(candidate) &&
                 (candidate in koDict ||
                     candidate in exactProtectedWords ||
+                    candidate in wholeOnlyProtectedWords ||
                     isSegmentedDictWord(candidate) ||
                     isParticleSegmentedWord(candidate))
             ) {
