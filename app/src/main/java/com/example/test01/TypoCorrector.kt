@@ -493,7 +493,20 @@ private val koDict: Set<String> by lazy {
         // 부품으로 넣으면 다른 활용형까지 나눠 보게 됩니다).
         "정보", "잘", "나오게", "온라인", "오프라인",
         "표시", "하기", "하는", "폰", "수동", "탭",
-        "눌러야", "면세품", "가져오면"
+        "눌러야", "면세품", "가져오면",
+        // 2026-12-23 저녁 대화 오타의 목표 말입니다.
+        // 웹이 없어 웹이서 -> 웹에서, 없고가 없어
+        // 오라이느없고 -> 온라인없고, 들어가지가 없어
+        // 오프라이느들어가지 후보를 인정할 기준이
+        // 없었습니다. 웹은 한 글자 명사라 웹에서처럼
+        // 조사 붙은 형태를 나눠 볼 수 있게 넣고,
+        // 없고·들어가지도 뒤쪽 부품으로 쓸 수 있게
+        // 사전에 넣습니다. 좋지·않나·않았는데·
+        // 실제로는·들리는게는 활용형이라 뒤쪽 부품으로
+        // 쓰면 다른 말이 후보로 바뀔 수 있어
+        // exactProtectedWords에, 나오는·실제적으로는
+        // wholeOnlyProtectedWords에 둡니다.
+        "웹", "없고", "들어가지"
         // 정도는 사전 부품으로 넣으면 들릴정도 ->
         // 들리정도가 돼 exactProtectedWords에 둡니다.
     ))
@@ -520,8 +533,21 @@ private val koDict: Set<String> by lazy {
 // 어간으로는 인정해 정도가·정도에서·정도해요가
 // 보호되지만, 뒤쪽 부품으로는 쓰지 않아 들릴정도 ->
 // 들리정도 같은 후보는 인정되지 않습니다.
+// 좋지·않나·않았는데·실제로는·들리는게도 여기에
+// 둡니다. 사전에 없어 좋지ㅡ않나를 나누지 못하고,
+// 제대로 친 않나 -> 아마, 않았는데 -> 안있는데,
+// 실제로는 -> 실제으로는, 들리는게 -> 들리늦게처럼
+// 바뀌었습니다. 뒤쪽 부품으로는 쓰지 않아 다른
+// 말이 이 말들로 바뀌는 후보는 인정되지 않습니다.
+// 좋지않나는 붙여 친 형태가 좋지안내로 바뀌어
+// 통째로 함께 보호합니다. 나오는·실제적으로는
+// 앞쪽 부품으로 인정하면 정보는해요 -> 나오는해요,
+// 실제적으로는이 -> 실제적으로나이처럼 비문 형태가
+// 후보로 바뀌어 wholeOnlyProtectedWords에 둡니다.
 private val exactProtectedWords = setOf(
-    "할인", "사요", "나", "너", "저", "네", "정도"
+    "할인", "사요", "나", "너", "저", "네", "정도",
+    "좋지", "않나", "좋지않나", "않았는데",
+    "실제로는", "들리는게"
 )
 
 // 동사 활용형처럼 통째로만 인정하고, 나눠 보기의 앞쪽·뒤쪽
@@ -534,8 +560,16 @@ private val exactProtectedWords = setOf(
 // 로직이 그대로 인정하고, 제대로 친 줄여·즐겨·줄여줘·
 // 들릴은 보호 검사에서 돌아갑니다. 즐겨는 즐기다의
 // 활용형이라 줄여와 헷갈리면 안 돼 함께 넣습니다.
+// 나오는·실제적으로도 여기에 둡니다. 사전에 없어
+// 나오는 -> 나되는, 실제적으로 -> 실제먹을처럼
+// 제대로 친 말이 바뀌었지만, 앞쪽 부품으로 인정하면
+// 정보는해요 -> 나오는해요, 실제적으로는이 ->
+// 실제적으로나이 같은 비문 후보가 인정됩니다.
+// 나오는것도 후보는 밀린 는 교정에서만 앞부분으로
+// 인정합니다.
 private val wholeOnlyProtectedWords = setOf(
-    "줄여", "즐겨", "줄여줘", "들릴"
+    "줄여", "즐겨", "줄여줘", "들릴",
+    "나오는", "실제적으로"
 )
 
 private fun isWeird(text: String): Boolean {
@@ -769,6 +803,14 @@ fun correctWithPresses(
         if (extraIeung != word) return extraIeung
         val strayInitial = strayInitialBatchimCorrection(word)
         if (strayInitial != word) return strayInitial
+        // 맞춤법성 한 키 교환은 자동 교체하지 않고 추천
+        // 줄 후보로만 보여줍니다. 예: 면서점 -> 면세점
+        // 원래 말이 추천 줄 첫 후보로 함께 나오므로
+        // 제대로 친 말이면 그대로 고르면 됩니다.
+        val suggestion = suggestionOnePressSubstitutionCorrection(
+            word, presses
+        )
+        if (suggestion != word) return suggestion
         riStem(word)?.let { return it }
     } else if (isWeird(word)) {
         // 확정 순간에만, 낱자 하나가 두 말 사이에 낀 경우를
@@ -925,6 +967,19 @@ fun correctWithPresses(
         val segmentedAny = segmentedAnyVowelSwapCorrection(word)
         if (segmentedAny != word) return segmentedAny
     }
+    // 확정 순간에만, 붙여 친 두 단어로 나눠지는 말의
+    // 받침 하나를 옆 자음 키로 잘못 누른 경우를 아래
+    // 보호보다 먼저 봅니다. 예: 들리늦게 -> 들리는게
+    // (들리+늦게로 나눠져 보호에 걸리지만, 늦의 받침
+    // ㅈ 대신 위아래로 붙은 ㄴ을 누르면 들리는게가
+    // 됩니다). 조건은
+    // segmentedJongseongAdjacentCorrection에 좁혀
+    // 뒀습니다.
+    if (autoOnly && final) {
+        val segmentedJongseong =
+            segmentedJongseongAdjacentCorrection(word)
+        if (segmentedJongseong != word) return segmentedJongseong
+    }
     // 확정 순간에만, 조사 앞 어간에 모음 키가 하나 더
     // 눌려 받침이 다음 음절 초성으로 풀린 경우와, 이
     // 음절이 하나 더 낀 경우를 아래 보호보다 먼저 봅니다.
@@ -1034,6 +1089,12 @@ fun correctWithPresses(
             val substituted =
                 onePressSubstitutionDictCorrection(word, presses)
             if (substituted != word) return substituted
+            // 는의 ㄴ이 앞 음절 받침으로 밀리고 ㅡ가 뒤에
+            // 더 눌린 경우도 옆 모음 교환보다 먼저 봅니다.
+            // 예: 나온느느것도 -> 나오는것도
+            val displacedNeun =
+                displacedNeunCorrection(word, presses)
+            if (displacedNeun != word) return displacedNeun
         }
         // ㅔ와 ㅣ는 위아래로, ㅡ와 ㅜ는 좌우로 붙어 있어 자주
         // 헷갈립니다. 이 두 쌍만 자동 경로에서 허용하되, 바꾼
@@ -1467,7 +1528,10 @@ private fun strayJamoSplitCorrection(word: String): String {
  *     폰ㅇ에서 -> 폰에서 (낱자 ㅇ 제거),
  *     자동ㅇ로 -> 자동으로 (빠진 ㅡ 끼워 넣기),
  *     가겨오면 -> 가져오면 (자음 키 하나 교환),
- *     오라이누 -> 온라인 (밀린 ㄴ 받침 되돌리기)
+ *     오라이누 -> 온라인 (밀린 ㄴ 받침 되돌리기),
+ *     서버이서 -> 서버에서 (옆 모음 ㅣ를 ㅔ로 교환),
+ *     정보느누웹이서 -> 정보는웹에서 (두 부분으로
+ *     나눠 각각 고침)
  *
  * 이미 사전 말·나눠지는 말·조사 붙은 말이면 그대로
  * 둡니다. 키 하나 빼기 후보가 사전 말·나눠지는 말이거나
@@ -1478,13 +1542,22 @@ private fun strayJamoSplitCorrection(word: String): String {
  * 같은 두 글자 말 전체는 하루 -> 할, 마루 -> 말처럼
  * 제대로 친 말과 헷갈려 전체 교정에서는 보지
  * 않습니다. 키 빼기로 안 되면 빠진 모음 끼워
- * 넣기, 밀린 ㄴ 받침, 자음 키 하나 교환 순으로 봅니다.
+ * 넣기, 밀린 ㄴ 받침, 자음 키 하나 교환, 옆 모음
+ * 하나 교환 순으로 봅니다. 그래도 안 되면 두 글자
+ * 이상씩 두 부분으로 나눠 각 부분을 같은 방식으로
+ * 고쳐 보고, 두 부분 모두 실제로 고쳐져 사전 말·
+ * 조사 붙은 말이 되고 후보가 하나로 좁혀질 때만
+ * 씁니다(부분 안에서는 다시 나누지 않아 후보가
+ * 폭발하지 않습니다).
  * 영문·숫자가 섞인 부분은 고치지 않습니다.
  * 후보 수는 부분 키 수의 제곱 남짓이라 확정 순간에도
  * 키 반응을 늦추지 않고, 부분 키 수가 24개를 넘으면
  * 보지 않습니다.
  */
-private fun correctStrayPartCorrection(part: String): String {
+private fun correctStrayPartCorrection(
+    part: String,
+    allowSegmented: Boolean = true
+): String {
     if (part.length < 2) return part
     if (part in koDict || part in exactProtectedWords ||
         part in wholeOnlyProtectedWords ||
@@ -1533,7 +1606,258 @@ private fun correctStrayPartCorrection(part: String): String {
     val substituted =
         onePressSubstitutionDictCorrection(part, presses)
     if (substituted != part) return substituted
+    // 옆 모음 하나를 잘못 누른 경우입니다.
+    // 예: 서버이서 -> 서버에서, 웹이서 -> 웹에서
+    // (이서의 ㅣ 대신 위아래로 붙은 ㅔ를 눌러야
+    // 했습니다). 후보가 사전 말·나눠지는 말이거나
+    // 조사 형태가 맞는 말이고 하나로 좁혀질 때만
+    // 바꿉니다.
+    val adjacentVowelSwap = mapOf(
+        "ㅔ" to listOf("ㅣ", "ㅐ"), "ㅣ" to listOf("ㅔ", "ㅏ"),
+        "ㅐ" to listOf("ㅔ"),
+        "ㅡ" to listOf("ㅜ", "ㅏ", "ㅗ"), "ㅜ" to listOf("ㅡ", "ㅗ"),
+        "ㅏ" to listOf("ㅓ", "ㅡ", "ㅣ"), "ㅓ" to listOf("ㅏ"),
+        "ㅗ" to listOf("ㅡ", "ㅜ")
+    )
+    val vowelFound = mutableSetOf<String>()
+    for (i in presses.indices) {
+        for (swap in adjacentVowelSwap[presses[i]].orEmpty()) {
+            val candidatePresses = presses.toMutableList()
+            candidatePresses[i] = swap
+            val candidate = composePresses(candidatePresses)
+            if (candidate != part &&
+                candidate.length == part.length &&
+                !isWeird(candidate) &&
+                (isStronglyRecognized(candidate) ||
+                    hasCorrectParticleForm(candidate))
+            ) {
+                vowelFound.add(candidate)
+                if (vowelFound.size > 1) return part
+            }
+        }
+    }
+    if (vowelFound.size == 1) return vowelFound.first()
+    // 붙여 친 두 부분에 오타가 하나씩 있는 경우입니다.
+    // 예: 정보느누웹이서 -> 정보는웹에서
+    // (정보느누 -> 정보는, 웹이서 -> 웹에서)
+    // 두 글자 이상씩 나눈 자리마다 각 부분을 위와 같은
+    // 방식으로 고쳐 보고, 두 부분 모두 실제로 고쳐져
+    // 인식되는 말이 되고 후보가 하나로 좁혀질 때만
+    // 씁니다. 한쪽만 고쳐지는 경우까지 인정하면
+    // 들릴랑말랑이 들릴랑+말랑으로 나눠져
+    // 들리랑말랑으로 바뀝니다. 부분 안에서는 다시
+    // 나누지 않습니다.
+    if (allowSegmented && part.length >= 4 && !isWeird(part)) {
+        fun recognizedPart(candidate: String): Boolean =
+            candidate in koDict ||
+                candidate in exactProtectedWords ||
+                candidate in wholeOnlyProtectedWords ||
+                isSegmentedDictWord(candidate) ||
+                isParticleSegmentedWord(candidate) ||
+                isOneSyllableParticleForm(candidate) ||
+                isNeunjiDeunjiForm(candidate)
+        val segmentedFound = mutableSetOf<String>()
+        for (i in 2 until part.length - 1) {
+            val left = part.substring(0, i)
+            val right = part.substring(i)
+            if (right.length < 2) continue
+            val correctedLeft = if (recognizedPart(left)) {
+                left
+            } else {
+                correctStrayPartCorrection(left, false)
+            }
+            if (correctedLeft == left ||
+                !recognizedPart(correctedLeft)
+            ) continue
+            val correctedRight = if (recognizedPart(right)) {
+                right
+            } else {
+                correctStrayPartCorrection(right, false)
+            }
+            if (correctedRight == right ||
+                !recognizedPart(correctedRight)
+            ) continue
+            val candidate = correctedLeft + correctedRight
+            if (candidate != part) {
+                segmentedFound.add(candidate)
+                if (segmentedFound.size > 1) return part
+            }
+        }
+        if (segmentedFound.size == 1) {
+            return segmentedFound.first()
+        }
+    }
     return part
+}
+
+/**
+ * 붙여 친 두 단어로 나눠지는 말의 받침 하나를 옆
+ * 자음 키로 잘못 누른 입력을 고칩니다.
+ * 예: 들리늦게 -> 들리는게 (들리+늦게로 나눠져
+ * 보호에 걸리지만, 늦의 받침 ㅈ 대신 위아래로 붙은
+ * ㄴ을 누르면 들리는게가 됩니다)
+ *
+ * 나눠지는 말은 아래 보호 검사에서 제대로 친 말로
+ * 보고 그대로 두므로, 아래 조건을 모두 만족할 때만
+ * 먼저 봅니다.
+ * - 세 글자 이상이고 사전·보호 말에 통째로 있는
+ *   말은 제외합니다.
+ * - 받침 하나만 옆 자음 키로 바꿉니다. 초성·모음은
+ *   건드리지 않습니다.
+ * - 후보가 사전·보호 말에 통째로 있을 때만 인정하고,
+ *   하나로 좁혀질 때만 바꿉니다. 나눠지는 후보까지
+ *   인정하면 제대로 친 붙여 쓴 말이 바뀔 수 있습니다.
+ * 검사는 음절 수의 여덟 배 남짓 사전 조회라 확정
+ * 순간에도 키 반응을 늦추지 않습니다.
+ */
+private fun segmentedJongseongAdjacentCorrection(
+    word: String
+): String {
+    if (word.length < 3 || isWeird(word)) return word
+    if (word in koDict || word in exactProtectedWords ||
+        word in wholeOnlyProtectedWords
+    ) {
+        return word
+    }
+    if (!isSegmentedDictWord(word)) return word
+    val found = mutableSetOf<String>()
+    for (pos in word.indices) {
+        val dec = HangulComposer.decompose(word[pos]) ?: continue
+        if (dec.third.isEmpty()) continue
+        val finalPos = keyPositions[dec.third] ?: continue
+        for ((key, other) in keyPositions) {
+            if (key == dec.third) continue
+            if (!HangulComposer.isConsonant(key[0])) continue
+            if (!HangulComposer.canBeJongseong(key[0])) continue
+            if (kotlin.math.abs(finalPos.first - other.first) > 1 ||
+                kotlin.math.abs(finalPos.second - other.second) > 1.0
+            ) continue
+            val candidate = word.substring(0, pos) +
+                HangulComposer.compose(dec.first, dec.second, key) +
+                word.substring(pos + 1)
+            if (candidate != word &&
+                (candidate in koDict ||
+                    candidate in exactProtectedWords ||
+                    candidate in wholeOnlyProtectedWords)
+            ) {
+                found.add(candidate)
+                if (found.size > 1) return word
+            }
+        }
+    }
+    return if (found.size == 1) found.first() else word
+}
+
+/**
+ * 는의 ㄴ이 앞 음절 받침으로 밀리고 ㅡ가 뒤에 더
+ * 눌린 입력을 고칩니다.
+ * 예: 나온느느것도 -> 나오는것도 (나오는의 는이
+ * ㄴ 받침+느+느로 풀렸습니다)
+ *
+ * 누른 키 기록에서 ㄴ,ㄴ,ㅡ,ㄴ,ㅡ가 이어지는 자리만
+ * ㄴ,ㅡ,ㄴ으로 되돌려 봅니다. 후보가 사전 말·
+ * 나눠지는 말이거나 조사 형태가 맞는 말이고 하나로
+ * 좁혀질 때만 바꿉니다. 나오는것도처럼 통째 보호
+ * 말이 앞에 오고 사전 말이 뒤에 오는 후보도 여기서만
+ * 인정합니다(나오는을 앞쪽 부품으로 일반적으로
+ * 인정하면 정보는해요 -> 나오는해요 같은 비문 후보가
+ * 인정됩니다). 원래 말이 사전 말이면 위 보호
+ * 검사에서 이미 돌아가므로 제대로 친 말은 바뀌지
+ * 않습니다. 검사는 키 수만큼의 사전 조회라 확정
+ * 순간에도 키 반응을 늦추지 않습니다.
+ */
+private fun displacedNeunCorrection(
+    word: String,
+    presses: List<String>
+): String {
+    if (word.length < 4 || isWeird(word)) return word
+    if (presses.any {
+            it.length != 1 || it[0] !in 'ㄱ'..'ㅣ'
+        }
+    ) {
+        return word
+    }
+    val pattern = listOf("ㄴ", "ㄴ", "ㅡ", "ㄴ", "ㅡ")
+    val found = mutableSetOf<String>()
+    for (i in 0..presses.size - pattern.size) {
+        if (presses.subList(i, i + pattern.size) != pattern) {
+            continue
+        }
+        val candidatePresses = presses.subList(0, i) +
+            listOf("ㄴ", "ㅡ", "ㄴ") +
+            presses.subList(i + pattern.size, presses.size)
+        val candidate = composePresses(candidatePresses)
+        val wholeOnlyFront = (2 until candidate.length).any {
+            candidate.substring(0, it) in
+                wholeOnlyProtectedWords &&
+                candidate.substring(it) in koDict
+        }
+        if (candidate != word &&
+            candidate.length == word.length - 1 &&
+            !isWeird(candidate) &&
+            (isStronglyRecognized(candidate) ||
+                hasCorrectParticleForm(candidate) ||
+                wholeOnlyFront)
+        ) {
+            found.add(candidate)
+            if (found.size > 1) return word
+        }
+    }
+    return if (found.size == 1) found.first() else word
+}
+
+/**
+ * 맞춤법성 한 키 교환 후보를 추천 줄에만 보여줍니다.
+ * 예: 면서점 -> 면세점 (서의 ㅓ 대신 ㅔ를 눌러야
+ * 했습니다. 두 키가 붙어 있지 않아 옆 키 오타로
+ * 보고 자동 교체하지는 않습니다)
+ *
+ * 세 글자 이상에서, 첫 키가 아닌 키 하나를 다른 키로
+ * 바꾼 후보가 사전에 통째로 있고 하나로 좁혀질 때만
+ * 후보로 돌려줍니다. 원래 말이 사전 말·나눠지는 말·
+ * 조사 붙은 말이면 제대로 친 말로 보고 후보를 만들지
+ * 않습니다. 자동 경로에서는 쓰지 않습니다. 검사는
+ * 키 수의 스물두 배 남짓 사전 조회이고 추천 줄
+ * 계산은 백그라운드에서 돌아 키 반응을 늦추지
+ * 않습니다.
+ */
+private fun suggestionOnePressSubstitutionCorrection(
+    word: String,
+    presses: List<String>
+): String {
+    if (word.length < 3 || isWeird(word)) return word
+    if (word in koDict || word in exactProtectedWords ||
+        word in wholeOnlyProtectedWords ||
+        isSegmentedDictWord(word) ||
+        isParticleSegmentedWord(word) ||
+        isOneSyllableParticleForm(word) ||
+        isNeunjiDeunjiForm(word) || isRiEndingForm(word)
+    ) {
+        return word
+    }
+    if (presses.any {
+            it.length != 1 || it[0] !in 'ㄱ'..'ㅣ'
+        }
+    ) {
+        return word
+    }
+    val found = mutableSetOf<String>()
+    for (i in 1 until presses.size) {
+        for (key in keyPositions.keys) {
+            if (key == presses[i]) continue
+            val candidatePresses = presses.toMutableList()
+            candidatePresses[i] = key
+            val candidate = composePresses(candidatePresses)
+            if (candidate != word &&
+                candidate.length == word.length &&
+                !isWeird(candidate) && candidate in koDict
+            ) {
+                found.add(candidate)
+                if (found.size > 1) return word
+            }
+        }
+    }
+    return if (found.size == 1) found.first() else word
 }
 
 /**
