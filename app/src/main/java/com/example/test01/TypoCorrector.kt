@@ -338,6 +338,9 @@ private val koDict: Set<String> by lazy {
         // 같은 자음 두 번의 다른 해석(받침+초성) 후보를 인정하고
         // 제대로 친 북극성·별자리도 바뀌지 않게 보호됩니다.
         "북극성", "별자리",
+        // 수저는 사전에 있어야 수저의·수저에처럼 제대로 친
+        // 말이 수정 뒤 모음이 더 눌린 경우로 바뀌지 않습니다.
+        "수저",
         // 자주 쓰는 말입니다. 사전에 있어야 빠진 모음을 끼워
         // 넣은 후보(ㅋㄹ라 -> 클라)를 인정하고, 앞뒤 낱자를
         // 떼어 낸 가운데 말(ㄴ안됨 -> 안됨)도 인정합니다.
@@ -750,6 +753,203 @@ private fun composePresses(presses: List<String>): String {
 }
 
 /**
+ * 백스페이스(맨 오른쪽 끝)를 누르려다 근처 모음 키를 잘못
+ * 누른 입력을 고칩니다. 백스페이스 근처 모음은 왼쪽 ㅡ,
+ * 위 ㅣ, 그 옆 ㅏ·ㅔ, 왼쪽 아래 ㅜ·ㅓ입니다.
+ * 예: 확인 뒤 ㅣ가 더 눌리면 확이니, ㅏ가 더 눌리면 확이나,
+ * 수정 뒤 ㅡ·ㅣ가 잇달아 눌리면 수저으·수저이,
+ * 서버 뒤 ㅓ가 더 눌리면 서벼(ㅓ+ㅓ=ㅕ), 정보 뒤 ㅏ가
+ * 더 눌리면 정봐(ㅗ+ㅏ=ㅘ), 키보드 끝 ㅡ 대신 ㅣ를 누르면
+ * 키보디가 됩니다. 근처 모음을 빼거나, 두 개를 함께 빼거나,
+ * 끝 모음을 ㅡ로 바꿔 보는 조합으로 사전에 있는 말을 찾고,
+ * 하나로 좁혀질 때만 바꿉니다.
+ * 제대로 친 말은 원래 말이 사전·조사 형태이면 건드리지 않고,
+ * 후보도 두 글자 이상 사전 말일 때만 인정합니다. 예:
+ * 플레이수는 끝 ㅜ를 빼면 플레이가 되지만, 받침 뒤에 모음이
+ * 더 붙은 형태가 아니라 ㅡ를 ㅜ로 잘못 누른 경우라 여기서
+ * 빼지 않고 기존 옆 모음 교환이 플레이스로 고칩니다.
+ * 수저의처럼 조사 의로 끝나는 말은 수정 뒤 ㅡ·ㅣ가 눌린
+ * 경우와 누른 키가 같아, 어간이 사전 말이면 그대로 둡니다.
+ * 후보 계산은 누른 키 수의 몇 배 남짓한 사전 조회라
+ * 확정 순간에도 키 반응을 늦추지 않습니다.
+ */
+private fun backspaceVowelCorrection(
+    word: String,
+    presses: List<String>
+): String {
+    if (presses.size !in 4..24 || word.length < 2) return word
+    if (word.any { it.isDigit() }) return word
+    fun recognized(candidate: String): Boolean =
+        candidate in koDict ||
+            candidate in exactProtectedWords ||
+            candidate in wholeOnlyProtectedWords ||
+            isSegmentedDictWord(candidate) ||
+            isParticleSegmentedWord(candidate) ||
+            isOneSyllableParticleForm(candidate) ||
+            isNeunjiDeunjiForm(candidate) ||
+            isRiEndingForm(candidate)
+    // 원래 말이 제대로 친 말이면 근처 모음이 있어도 둡니다.
+    if (recognized(word)) return word
+    // 조사 의로 끝나는 말은 어간이 사전 말이면 그대로 둡니다.
+    if (word.endsWith("의") &&
+        recognized(word.dropLast(1))
+    ) {
+        return word
+    }
+    val nearBackspace = setOf("ㅡ", "ㅣ", "ㅏ", "ㅜ", "ㅓ", "ㅔ")
+    val vowels = setOf("ㅗ", "ㅐ", "ㅔ", "ㅓ", "ㅏ", "ㅣ", "ㅜ", "ㅡ")
+    fun candidateOk(
+        candidate: String,
+        allowEnding: Boolean = false
+    ): Boolean {
+        if (candidate == word || candidate.length < 2) return false
+        if (isWeird(candidate)) return false
+        if (recognized(candidate)) return true
+        // 맞는처럼 사전에 통째로 없는 -는 형태와 찾아줘처럼
+        // -줘로 끝나는 형태도, 끝 모음을 뺀 후보이면
+        // 인정합니다. 예: 맞느느 -> 맞는, 찾아줘ㅣㅡ -> 찾아줘
+        // 단어 중간 모음을 뺀 후보까지 인정하면 값싸다는 ->
+        // 값싿는처럼 제대로 친 말이 바뀌므로 중간에서는
+        // allowEnding을 켜지 않습니다.
+        if (allowEnding &&
+            (candidate.endsWith("는") ||
+                candidate.endsWith("줘")) &&
+            candidate.dropLast(1).isNotEmpty()
+        ) {
+            return true
+        }
+        return false
+    }
+    // 모음을 뺀 후보 자체에 오타가 남아 있으면 한 단계 더
+    // 고쳐 봅니다. 예: 하꾜ㅡ에서 ㅡ를 빼면 하꾜인데,
+    // 하꾜는 학교로 고쳐지는 말이라 학교를 후보로 씁니다.
+    fun resolve(
+        candidate: String,
+        candidatePresses: List<String>
+    ): String? {
+        if (candidateOk(candidate, allowEnding = true)) {
+            return candidate
+        }
+        if (candidate == word || isWeird(candidate)) return null
+        // 같은 자음을 두 번 누른 기록(하꾜의 ㄱㄱ)이 있을
+        // 때만 한 단계 더 고칩니다. 전호 -> 전혀처럼 모음
+        // 교환까지 인정하면 제대로 친 전화가 바뀝니다.
+        val doubleConsonant = (0 until candidatePresses.size - 1)
+            .any { i ->
+                candidatePresses[i] == candidatePresses[i + 1] &&
+                    candidatePresses[i] !in vowels
+            }
+        if (!doubleConsonant) return null
+        val corrected = correctWithPresses(
+            candidate, candidatePresses,
+            autoOnly = true, final = true
+        )
+        // 길이가 늘어나는 교정(찾아주 -> 차이자주)까지
+        // 인정하면 제대로 친 찾아줘가 바뀌므로, 같은
+        // 길이로 고쳐지는 후보만 씁니다.
+        return if (corrected != candidate &&
+            corrected.length == candidate.length &&
+            candidateOk(corrected, allowEnding = true)
+        ) {
+            corrected
+        } else {
+            null
+        }
+    }
+    fun hasBatchim(candidate: String): Boolean {
+        val dec = HangulComposer.decompose(candidate.last())
+            ?: return false
+        return dec.third.isNotEmpty()
+    }
+    val last = presses.last()
+    val secondLast = presses[presses.lastIndex - 1]
+    // 1) 끝에 근처 모음이 하나 더 눌린 경우입니다.
+    //    받침이 다음 음절 초성으로 풀렸거나(확이니),
+    //    앞 모음과 복합모음이 된 경우(서벼·정봐)만 봅니다.
+    if (last in nearBackspace) {
+        val candidatePresses = presses.dropLast(1)
+        val candidate = composePresses(candidatePresses)
+        val resolved = resolve(candidate, candidatePresses)
+        // 명려어처럼 끝 음절이 ㅇ 초성이고 후보에 그 음절을
+        // 붙인 말이 사전에 있으면(명령+어), 모음이 더 눌린
+        // 것이 아니라 ㅇ 받침이 빠진 경우라 여기서 빼지
+        // 않고 기존 교정이 명령어로 고치게 둡니다.
+        val lastDec = HangulComposer.decompose(word.last())
+        val ieungEnding = lastDec != null &&
+            lastDec.first == "ㅇ" && resolved != null &&
+            recognized(resolved + word.last())
+        if (resolved != null && !ieungEnding &&
+            (secondLast in vowels || hasBatchim(resolved))
+        ) {
+            return resolved
+        }
+    }
+    // 2) 끝에 근처 모음이 두 개 잇달아 눌린 경우입니다.
+    //    백스페이스를 누르려다 모음을 누르고, 지우려다
+    //    다시 모음을 누른 경우까지 조합해 봅니다.
+    //    예: 확이늬(확인+ㅡㅣ) -> 확인, 수저아ㅣ -> 수정
+    if (last in nearBackspace && secondLast in vowels) {
+        val bothPresses = presses.dropLast(2)
+        val both = resolve(
+            composePresses(bothPresses), bothPresses
+        )
+        if (both != null) return both
+        val withoutPresses = presses.dropLast(2) + last
+        val withoutSecond = resolve(
+            composePresses(withoutPresses), withoutPresses
+        )
+        if (withoutSecond != null &&
+            hasBatchim(withoutSecond)
+        ) {
+            return withoutSecond
+        }
+    }
+    // 3) 단어 중간에 근처 모음이 하나 더 눌린 경우입니다.
+    //    받침 뒤 모음이 끼어 다음 음절 초성으로 풀린
+    //    자리만 보고, 후보가 하나로 좁혀질 때만 바꿉니다.
+    //    예: 확이니수정 -> 확인수정, 연결나이 -> 연결이
+    //    낱자가 낀 말(확인ㅡ수정)은 기존 띄어쓰기 교정이
+    //    먼저라 여기서 보지 않고, ㅡ·ㅜ는 으로·는 같은
+    //    문법 형태의 일부일 수 있어 중간에서는 빼지
+    //    않습니다. 예: 자도으로 -> 자동으로 (자동로 아님)
+    val middle = mutableSetOf<String>()
+    val middleNear = setOf("ㅣ", "ㅏ", "ㅔ", "ㅓ")
+    for (i in 1 until presses.lastIndex) {
+        if (isWeird(word)) break
+        if (presses[i] !in middleNear) continue
+        // ㅇ 뒤 모음은 명려어를처럼 ㅇ 받침이 빠진 경우일
+        // 수 있어 중간에서는 빼지 않습니다.
+        if (presses[i - 1] == "ㅇ") continue
+        if (presses[i - 1] in vowels) continue
+        if (presses[i + 1] in vowels) continue
+        val candidate = composePresses(
+            presses.filterIndexed { index, _ -> index != i }
+        )
+        if (candidateOk(candidate)) middle.add(candidate)
+    }
+    if (middle.size == 1) return middle.first()
+    if (middle.size > 1) return word
+    // 4) 끝 모음을 백스페이스 바로 왼쪽 ㅡ 대신 근처
+    //    모음으로 누른 경우입니다. 세 글자 이상에서
+    //    ㅡ로 바꿨을 때 사전 말이 될 때만 봅니다.
+    //    예: 키보디 -> 키보드. 두 글자 말은 정비·서비처럼
+    //    제대로 친 말일 수 있어 건드리지 않습니다.
+    if (word.length >= 3 && last in nearBackspace &&
+        last != "ㅡ"
+    ) {
+        val candidate = composePresses(
+            presses.dropLast(1) + "ㅡ"
+        )
+        if (candidate != word && candidate in koDict &&
+            !isWeird(candidate)
+        ) {
+            return candidate
+        }
+    }
+    return word
+}
+
+/**
  * 누른 키 기록을 근거로 오타를 고칩니다.
  * 옆 키를 잘못 눌렀다고 보고 후보를 만들어, 사전에 있거나
  * 이상한 글자가 사라지는 후보가 있으면 그걸로 바꿉니다.
@@ -780,6 +980,15 @@ fun correctWithPresses(
             presses[presses.lastIndex] in laughter
         if (head || tail) return word
     }
+    // 확정 순간에만, 백스페이스를 누르려다 근처 모음을
+    // 잘못 눌린 경우를 다른 교정보다 먼저 봅니다.
+    // 예: 확이니 -> 확인 (기존 교정은 확인의로 바꿨습니다),
+    // 서벼 -> 서버, 확이늬 -> 확인. 제대로 친 말은
+    // backspaceVowelCorrection 안에서 보호합니다.
+    if (autoOnly && final) {
+        val backspaceVowel = backspaceVowelCorrection(word, presses)
+        if (backspaceVowel != word) return backspaceVowel
+    }
     if (!autoOnly) {
         val basic = correct(word)
         if (basic != word) return basic
@@ -789,6 +998,10 @@ fun correctWithPresses(
         // 어간을 후보로만 보여줍니다(만들리 -> 만들).
         // 원래 말이 추천 줄 첫 후보로 함께 나오므로, 제대로
         // 친 활용형이면 그대로 고르면 됩니다.
+        // 백스페이스 근처 모음이 더 눌린 후보도 추천 줄에
+        // 보여줍니다. 예: 확이니 -> 확인
+        val backspaceVowel = backspaceVowelCorrection(word, presses)
+        if (backspaceVowel != word) return backspaceVowel
         val missingIeung = missingIeungBatchimCorrection(word, presses)
         if (missingIeung != word) return missingIeung
         // 확정 때와 같은 후보를 추천 줄에도 보여줍니다.

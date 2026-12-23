@@ -1226,6 +1226,18 @@ class SimpleImeService : InputMethodService() {
         if (composingChosen) return false
         if (word.any { it.code in 0x3131..0x3163 }) return true
         if (presses.any { it == "ㅔ" || it == "ㅣ" || it == "ㅡ" || it == "ㅜ" }) return true
+        // 백스페이스를 누르려다 근처 모음이 더 눌려 복합모음이
+        // 된 경우도 자동 경로를 타야 합니다. 예: 서벼(서버+ㅓ),
+        // 해셔(해서+ㅓ)는 누른 키가 5개라 아래 조건에 걸리지
+        // 않습니다. 끝 두 키가 모두 모음일 때만 봅니다.
+        if (presses.size >= 2) {
+            val vowels = setOf("ㅗ", "ㅐ", "ㅔ", "ㅓ", "ㅏ", "ㅣ", "ㅜ", "ㅡ")
+            if (presses.last() in vowels &&
+                presses[presses.lastIndex - 1] in vowels
+            ) {
+                return true
+            }
+        }
         // 네 글자 이상은 확정 순간의 일반 교정(수장되며누->수정되면)
         // 까지 도달해야 합니다. 건련->관련처럼 두 글자라도 누른 키가
         // 6개 이상이면 같은 일반 교정을 봅니다. 세 글자 이하에서는
