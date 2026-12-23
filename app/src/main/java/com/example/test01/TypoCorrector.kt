@@ -723,6 +723,15 @@ fun correctWithPresses(
     if (!autoOnly) {
         val basic = correct(word)
         if (basic != word) return basic
+        // 추천 줄 후보입니다. ㅇ 받침이 빠진 말은 확정 때와
+        // 같은 후보를 보여주고(명려어 -> 명령어), ㄹ 받침
+        // 어간 뒤 리는 활용형일 수 있어 자동 교체하지 않고
+        // 어간을 후보로만 보여줍니다(만들리 -> 만들).
+        // 원래 말이 추천 줄 첫 후보로 함께 나오므로, 제대로
+        // 친 활용형이면 그대로 고르면 됩니다.
+        val missingIeung = missingIeungBatchimCorrection(word, presses)
+        if (missingIeung != word) return missingIeung
+        riStem(word)?.let { return it }
     } else if (isWeird(word)) {
         // 확정 순간에만, 낱자 하나가 두 말 사이에 낀 경우를
         // 낱자 다시 합치기보다 먼저 봅니다. 예: 확인ㅡ수정
@@ -876,7 +885,7 @@ fun correctWithPresses(
         word in exactProtectedWords ||
         word in wholeOnlyProtectedWords ||
         isSegmentedDictWord(word) || isParticleSegmentedWord(word) ||
-        isNeunjiDeunjiForm(word)
+        isNeunjiDeunjiForm(word) || isRiEndingForm(word)
     ) {
         return word
     }
@@ -928,6 +937,16 @@ fun correctWithPresses(
         if (final) {
             val adjacent = adjacentPressSwapCorrection(word, presses)
             if (adjacent != word) return adjacent
+        }
+        // 확정 순간에만, ㅇ 받침 뒤 ㅇ 초성이 이어져 ㅇ 키가
+        // 두 번 눌려야 하는 자리에서 한 번만 눌린 경우를
+        // 키 빼기 교정보다 먼저 봅니다. 예: 명려어 -> 명령어
+        // 키 빼기를 먼저 보면 어의 ㅓ를 빼 명령이 돼 뒷말이
+        // 사라집니다. 조건은 missingIeungBatchimCorrection에
+        // 좁혀 뒀습니다.
+        if (final) {
+            val missingIeung = missingIeungBatchimCorrection(word, presses)
+            if (missingIeung != word) return missingIeung
         }
         // ㅔ와 ㅣ는 위아래로, ㅡ와 ㅜ는 좌우로 붙어 있어 자주
         // 헷갈립니다. 이 두 쌍만 자동 경로에서 허용하되, 바꾼
@@ -1732,6 +1751,103 @@ private fun hasCorrectParticleForm(candidate: String): Boolean {
             "로" -> !hasBatchim || dec.third == "ㄹ"
             else -> true
         }
+    }
+    return false
+}
+
+/**
+ * ㅇ 받침 뒤에 ㅇ 초성 음절이 이어져 ㅇ 키가 두 번
+ * 눌려야 하는 자리에서 한 번만 눌린 입력을 고칩니다.
+ * 예: 명려어 -> 명령어, 명려어를 -> 명령어를
+ *
+ * - 세 글자 이상, 낱자가 섞이지 않은 말만 봅니다.
+ *   두 글자 말(서인 -> 성인 같은 경우)은 맥락 없이
+ *   고치지 않는 기존 경계를 유지합니다.
+ * - 누른 ㅇ 자리 앞에 ㅇ를 하나 끼워 넣은 후보만 봅니다.
+ *   앞 음절에 이미 받침이 있으면 낱자가 섞인 후보가 돼
+ *   제외되므로, 제대로 친 명령어 같은 말은 바뀌지
+ *   않습니다. 원래 말이 사전 말·나눠지는 말·조사 붙은
+ *   말이면 보지 않습니다.
+ * - 후보가 사전 말·나눠지는 말이거나 조사 형태가 맞는
+ *   조사 붙은 말이고, 하나로 좁혀질 때만 바꿉니다.
+ * 검사는 ㅇ 키 자리만큼의 사전 조회라 확정 순간에도
+ * 키 반응을 늦추지 않습니다.
+ */
+private fun missingIeungBatchimCorrection(
+    word: String,
+    presses: List<String>
+): String {
+    if (word.length < 3 || isWeird(word)) return word
+    if (word in koDict || word in exactProtectedWords ||
+        word in wholeOnlyProtectedWords ||
+        isSegmentedDictWord(word) || isParticleSegmentedWord(word) ||
+        isNeunjiDeunjiForm(word) || isRiEndingForm(word)
+    ) {
+        return word
+    }
+    val found = mutableSetOf<String>()
+    for (i in 1 until presses.size) {
+        if (presses[i] != "ㅇ") continue
+        val candidatePresses = presses.toMutableList()
+        candidatePresses.add(i, "ㅇ")
+        val candidate = composePresses(candidatePresses)
+        if (candidate != word && candidate.length == word.length &&
+            !isWeird(candidate) &&
+            (isStronglyRecognized(candidate) ||
+                hasCorrectParticleForm(candidate))
+        ) {
+            found.add(candidate)
+            if (found.size > 1) return word
+        }
+    }
+    return if (found.size == 1) found.first() else word
+}
+
+/**
+ * ㄹ 받침으로 끝나는 사전 어간 뒤에 리가 붙은 말의
+ * 어간입니다. 예: 만들리 -> 만들
+ *
+ * 만들리 자체가 미래 활용형일 수 있어 자동 교체하지
+ * 않고, 추천 줄 후보로만 씁니다. 어간이 사전에 있고
+ * 두 글자 이상이며 ㄹ 받침으로 끝날 때만 인정합니다.
+ * 들리처럼 사전에 통째로 있는 말은 어간을 돌려주지
+ * 않습니다.
+ */
+private fun riStem(word: String): String? {
+    if (word.length < 3 || !word.endsWith("리") || isWeird(word)) {
+        return null
+    }
+    // 만+들리처럼 사전 단어 두 개로 나눠지는 말이어도
+    // 어간 후보는 봅니다. 사전에 통째로 있거나 조사
+    // 붙은 말만 제외합니다.
+    if (word in koDict || word in exactProtectedWords ||
+        word in wholeOnlyProtectedWords ||
+        isParticleSegmentedWord(word)
+    ) {
+        return null
+    }
+    val stem = word.dropLast(1)
+    if (stem.length < 2 || stem !in koDict) return null
+    val dec = HangulComposer.decompose(stem.last()) ?: return null
+    return if (dec.third == "ㄹ") stem else null
+}
+
+/**
+ * ㄹ 받침 사전 어간 뒤 리 활용형인지 봅니다.
+ * 예: 만들리, 만들리라, 만들리면, 만들리니, 만들리요
+ *
+ * 제대로 친 활용형이 옆 모음 교환으로 만들리만·
+ * 만들아니처럼 바뀌지 않게 보호합니다. 어간 조건은
+ * riStem과 같습니다.
+ */
+private fun isRiEndingForm(word: String): Boolean {
+    if (riStem(word) != null) return true
+    for (ending in listOf("리라", "리면", "리니", "리요", "리다")) {
+        if (!word.endsWith(ending)) continue
+        val stem = word.dropLast(ending.length)
+        if (stem.length < 2 || stem !in koDict) continue
+        val dec = HangulComposer.decompose(stem.last()) ?: continue
+        if (dec.third == "ㄹ") return true
     }
     return false
 }
