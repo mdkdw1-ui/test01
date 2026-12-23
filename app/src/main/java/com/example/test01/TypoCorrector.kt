@@ -467,7 +467,21 @@ private val koDict: Set<String> by lazy {
         // 형태를 나눠 볼 수 있게 넣습니다. 대명사는 사전
         // 부품으로 넣으면 연결나이 -> 연결이가 깨지고
         // 나만 -> 나무나가 돼 exactProtectedWords에 둡니다.
-        "없는"
+        "없는",
+        // 2026-12-23 대화 오타의 목표 말과 제대로 친 말
+        // 보호용입니다. 사전에 없어 서명 -> 설명,
+        // 내역 -> 내여기, 내역을 -> 내여기을,
+        // 확인하는 -> 확인이하는, 각각 -> 가고갈,
+        // 가능하게 -> 가능그게처럼 제대로 쳐도 바뀌었고,
+        // 서며우불일치 -> 서명불일치, 면세저무 -> 면세점,
+        // 가깍 -> 각각(같은 자음 두 번의 다른 해석),
+        // ㄴ지 -> 인지 후보를 인정할 기준도 없었습니다.
+        // 확인하는·가능하게는 하는·하게를 부품으로 넣으면
+        // 다른 활용형까지 나눠 보게 돼 통째로만 넣고,
+        // 몇명인지는 몇명+인지로 나눠 볼 수 있게 넣습니다.
+        "서명", "불일치", "내역", "각각", "면세점",
+        "구매", "관리", "확인하는", "가능하게",
+        "몇명", "인지"
         // 정도는 사전 부품으로 넣으면 들릴정도 ->
         // 들리정도가 돼 exactProtectedWords에 둡니다.
     ))
@@ -731,6 +745,18 @@ fun correctWithPresses(
         // 친 활용형이면 그대로 고르면 됩니다.
         val missingIeung = missingIeungBatchimCorrection(word, presses)
         if (missingIeung != word) return missingIeung
+        // 확정 때와 같은 후보를 추천 줄에도 보여줍니다.
+        // 예: 내여기을 -> 내역을, 확인이하는 -> 확인하는,
+        // ㄴ지 -> 인지. 원래 말이 추천 줄 첫 후보로 함께
+        // 나오므로 제대로 친 말이면 그대로 고르면 됩니다.
+        val extraVowel = extraVowelBeforeParticleCorrection(
+            word, presses
+        )
+        if (extraVowel != word) return extraVowel
+        val extraIeung = extraIeungSyllableCorrection(word)
+        if (extraIeung != word) return extraIeung
+        val strayInitial = strayInitialBatchimCorrection(word)
+        if (strayInitial != word) return strayInitial
         riStem(word)?.let { return it }
     } else if (isWeird(word)) {
         // 확정 순간에만, 낱자 하나가 두 말 사이에 낀 경우를
@@ -752,6 +778,14 @@ fun correctWithPresses(
         // 추천 줄에서 골라야만 바뀝니다.
         for ((wrong, right) in koReplacements) {
             if (word == wrong && !isWeird(right)) return right
+        }
+        // 확정 순간에만, 맨 앞 낱자 자음이 앞 음절 받침으로
+        // 남고 그 앞 음절이 통째로 빠진 경우를 봅니다.
+        // 예: 몇명 ㄴ지 -> 몇명 인지 (인지의 ㅇㅣ가 빠짐)
+        // 조건은 strayInitialBatchimCorrection에 좁혀 뒀습니다.
+        if (final) {
+            val strayInitial = strayInitialBatchimCorrection(word)
+            if (strayInitial != word) return strayInitial
         }
         // 낱자 하나가 두 말 사이에 낀 경우는 위에서
         // 낱자 다시 합치기보다 먼저 봤습니다.
@@ -879,6 +913,22 @@ fun correctWithPresses(
         val segmentedAny = segmentedAnyVowelSwapCorrection(word)
         if (segmentedAny != word) return segmentedAny
     }
+    // 확정 순간에만, 조사 앞 어간에 모음 키가 하나 더
+    // 눌려 받침이 다음 음절 초성으로 풀린 경우와, 이
+    // 음절이 하나 더 낀 경우를 아래 보호보다 먼저 봅니다.
+    // 예: 내여기을 -> 내역을 (내+여기+을로 나눠져 보호에
+    // 걸리지만 ㅣ를 빼면 내역+을이 됩니다),
+    // 확인이하는 -> 확인하는 (확인+이하+는으로 나눠져
+    // 보호에 걸리지만 이를 빼면 사전 말이 됩니다).
+    // 조건은 각 함수에 좁혀 뒀습니다.
+    if (autoOnly && final) {
+        val extraVowel = extraVowelBeforeParticleCorrection(
+            word, presses
+        )
+        if (extraVowel != word) return extraVowel
+        val extraIeung = extraIeungSyllableCorrection(word)
+        if (extraIeung != word) return extraIeung
+    }
     // 사전 단어, 사전 단어 두 개를 붙여 친 말(수정확인),
     // 사전 단어+조사(여행은)는 제대로 친 말로 보고 그대로 둡니다.
     if (presses.size < 2 || word in koDict ||
@@ -947,6 +997,15 @@ fun correctWithPresses(
         if (final) {
             val missingIeung = missingIeungBatchimCorrection(word, presses)
             if (missingIeung != word) return missingIeung
+        }
+        // 확정 순간에만, 두 글자 말에서 ㅏ 대신 옆 키 ㅣ를
+        // 눌러야 했던 경우를 봅니다. 예: 확안 -> 확인
+        // ㅏ↔ㅣ를 두 글자 말 전체에 허용하면 거가(거+가)가
+        // 거기가 되므로, 조건은 adjacentAtoICorrection에
+        // 좁혀 뒀습니다.
+        if (final) {
+            val adjacentA = adjacentAtoICorrection(word, presses)
+            if (adjacentA != word) return adjacentA
         }
         // ㅔ와 ㅣ는 위아래로, ㅡ와 ㅜ는 좌우로 붙어 있어 자주
         // 헷갈립니다. 이 두 쌍만 자동 경로에서 허용하되, 바꾼
@@ -1704,6 +1763,210 @@ private fun segmentedAnyVowelSwapCorrection(
                 found.add(candidate)
                 if (found.size > 1) return word
             }
+        }
+    }
+    return if (found.size == 1) found.first() else word
+}
+
+/**
+ * 조사 앞 어간에 모음 키가 하나 더 눌려 받침이 다음
+ * 음절 초성으로 풀린 입력을 고칩니다.
+ * 예: 내여기을 -> 내역을 (역의 ㄱ 뒤에 ㅣ가 더 눌려
+ * 여기+을이 됐습니다)
+ *
+ * 내여기을은 내+여기+을로 나눠져 보호 검사에서 제대로
+ * 친 말로 보므로, 아래 조건을 모두 만족할 때만 먼저
+ * 봅니다.
+ * - 네 글자 이상이고 한 글자 조사로 끝나며, 사전에
+ *   통째로 있는 말은 제외합니다.
+ * - 조사 앞 어간이 사전에 통째로 있지 않고 사전 단어
+ *   두 개로만 나눠집니다. 어간이 사전 말이면(다르다가의
+ *   다르다, 아니에서의 아니) 제대로 친 말로 보고
+ *   건드리지 않습니다. 어간이 나눠지지도 않으면 보호
+ *   검사에 걸리지 않아 기존 키 빼기 교정이 봅니다.
+ * - 조사 음절보다 앞의 모음 키 하나만 빼고, 그 앞 키는
+ *   자음, 그 앞은 모음이라 뺀 모음의 초성이 앞 음절
+ *   받침으로 돌아가는 자리만 봅니다. 조사 음절 안의
+ *   모음(으로의 ㅗ)을 빼면 가능으로 -> 가능을처럼
+ *   제대로 친 말이 바뀌어 제외합니다.
+ * - 후보 어간이 사전에 통째로 있고 조사 형태가 받침과
+ *   맞으며, 그런 후보가 하나로 좁혀질 때만 바꿉니다.
+ * 숫자가 섞인 입력은 보지 않습니다. 검사는 키 수만큼의
+ * 사전 조회라 확정 순간에도 키 반응을 늦추지 않습니다.
+ */
+private fun extraVowelBeforeParticleCorrection(
+    word: String,
+    presses: List<String>
+): String {
+    if (word.length < 4 || isWeird(word)) return word
+    if (word in koDict || word in exactProtectedWords ||
+        word in wholeOnlyProtectedWords
+    ) {
+        return word
+    }
+    if (word.takeLast(1) !in setOf("이", "은", "는", "을", "를")) {
+        return word
+    }
+    val stem = word.dropLast(1)
+    if (stem.length < 3 || stem in koDict ||
+        stem in exactProtectedWords ||
+        !isSegmentedDictWord(stem)
+    ) {
+        return word
+    }
+    if (presses.any { it.length != 1 || it[0] !in 'ㄱ'..'ㅣ' }) {
+        return word
+    }
+    val vowels = setOf("ㅏ", "ㅓ", "ㅗ", "ㅜ", "ㅡ", "ㅣ", "ㅐ", "ㅔ")
+    val lastPressCount =
+        HangulComposer.pressesFor(word.takeLast(1)).size
+    val found = mutableSetOf<String>()
+    for (i in 2 until presses.size - lastPressCount) {
+        if (presses[i] !in vowels) continue
+        if (presses[i - 1] in vowels) continue
+        if (presses[i - 2] !in vowels) continue
+        val candidatePresses = presses.toMutableList()
+        candidatePresses.removeAt(i)
+        val candidate = composePresses(candidatePresses)
+        if (candidate != word &&
+            candidate.length == word.length - 1 &&
+            candidate.takeLast(1) == word.takeLast(1) &&
+            candidate.dropLast(1) in koDict &&
+            hasCorrectParticleForm(candidate)
+        ) {
+            found.add(candidate)
+            if (found.size > 1) return word
+        }
+    }
+    return if (found.size == 1) found.first() else word
+}
+
+/**
+ * 이 음절이 하나 더 낀 입력을 고칩니다.
+ * 예: 확인이하는 -> 확인하는
+ *
+ * 확인이하는은 확인+이하+는으로 나눠져 보호 검사에서
+ * 제대로 친 말로 보므로, 아래 조건을 모두 만족할 때만
+ * 먼저 봅니다.
+ * - 네 글자 이상이고 사전에 통째로 있는 말은 제외하며,
+ *   원래 말이 사전 단어 두 개로 나눠지거나 조사 붙은
+ *   형태로 인식되는 경우만 봅니다.
+ * - 이 앞에 두 음절 이상, 뒤에 두 음절 이상이 있습니다.
+ *   확인이처럼 이가 마지막인 말은 조사일 수 있어
+ *   건드리지 않습니다.
+ * - 이를 뺀 후보가 사전에 통째로 있을 때만 인정합니다.
+ *   사람이하는처럼 이를 빼도 사전 말이 되지 않는 말은
+ *   그대로 둡니다. 후보가 하나로 좁혀질 때만 바꿉니다.
+ * 검사는 음절 수만큼의 사전 조회라 확정 순간에도 키
+ * 반응을 늦추지 않습니다.
+ */
+private fun extraIeungSyllableCorrection(word: String): String {
+    if (word.length < 4 || isWeird(word)) return word
+    if (word in koDict || word in exactProtectedWords ||
+        word in wholeOnlyProtectedWords
+    ) {
+        return word
+    }
+    if (!isSegmentedDictWord(word) &&
+        !isParticleSegmentedWord(word)
+    ) {
+        return word
+    }
+    val found = mutableSetOf<String>()
+    for (i in 2 until word.length - 2) {
+        if (word[i] != '이') continue
+        val candidate = word.substring(0, i) + word.substring(i + 1)
+        if (candidate in koDict) {
+            found.add(candidate)
+            if (found.size > 1) return word
+        }
+    }
+    return if (found.size == 1) found.first() else word
+}
+
+/**
+ * 두 글자 말에서 ㅏ 대신 옆 키 ㅣ를 눌러야 했던 입력을
+ * 고칩니다. 예: 확안 -> 확인, 사잔 -> 사진
+ *
+ * ㅏ와 ㅣ는 나란히 붙은 키지만, 두 글자 말 전체에
+ * 허용하면 거가(거+가)가 거기가 됩니다. 아래 조건을
+ * 모두 만족할 때만 바꿉니다.
+ * - 원래 말이 사전 말·나눠지는 말·조사 붙은 말이
+ *   아닙니다. 제대로 친 사전 단어는 건드리지 않습니다.
+ * - 첫 글자가 사전 말이 아니고 둘째 글자가 조사가
+ *   아닙니다.
+ * - ㅏ 하나만 ㅣ로 바꾼 후보가 사전에 통째로 있고,
+ *   하나로 좁혀질 때만 바꿉니다.
+ * 검사는 키 수만큼의 사전 조회라 확정 순간에도 키
+ * 반응을 늦추지 않습니다.
+ */
+private fun adjacentAtoICorrection(
+    word: String,
+    presses: List<String>
+): String {
+    if (word.length != 2 || isWeird(word)) return word
+    if (word in koDict || word in exactProtectedWords ||
+        word in wholeOnlyProtectedWords ||
+        isSegmentedDictWord(word) || isParticleSegmentedWord(word)
+    ) {
+        return word
+    }
+    if (word.substring(0, 1) in koDict ||
+        word.substring(0, 1) in exactProtectedWords
+    ) {
+        return word
+    }
+    if (word.takeLast(1) in particles) return word
+    val found = mutableSetOf<String>()
+    for (i in presses.indices) {
+        if (presses[i] != "ㅏ") continue
+        val candidatePresses = presses.toMutableList()
+        candidatePresses[i] = "ㅣ"
+        val candidate = composePresses(candidatePresses)
+        if (candidate != word && candidate.length == 2 &&
+            candidate in koDict
+        ) {
+            found.add(candidate)
+            if (found.size > 1) return word
+        }
+    }
+    return if (found.size == 1) found.first() else word
+}
+
+/**
+ * 맨 앞 낱자 자음이 앞 음절 받침으로 남고 그 앞 음절이
+ * 통째로 빠진 입력을 고칩니다.
+ * 예: 몇명 ㄴ지 -> 몇명 인지 (인지의 ㅇㅣ가 빠지고
+ * 받침 ㄴ만 낱자로 남았습니다)
+ *
+ * - 맨 앞 글자가 받침으로 쓸 수 있는 낱자 자음이고,
+ *   나머지는 낱자가 섞이지 않은 음절만 봅니다.
+ * - ㅇ에 단모음을 붙이고 낱자를 받침으로 넣은 후보가
+ *   사전에 통째로 있을 때만 인정합니다. ㅋ보드처럼
+ *   후보가 사전에 없는 말은 기존 교정이 그대로 봅니다.
+ * - 그런 후보가 하나로 좁혀질 때만 바꿉니다.
+ * 검사는 단모음 여덟 개만큼의 사전 조회라 확정
+ * 순간에도 키 반응을 늦추지 않습니다.
+ */
+private fun strayInitialBatchimCorrection(word: String): String {
+    if (word.length < 2) return word
+    val first = word.first().toString()
+    if (first !in setOf(
+            "ㄱ", "ㄲ", "ㄴ", "ㄷ", "ㄹ", "ㅁ", "ㅂ", "ㅅ",
+            "ㅆ", "ㅇ", "ㅈ", "ㅊ", "ㅋ", "ㅌ", "ㅍ", "ㅎ"
+        )
+    ) {
+        return word
+    }
+    val rest = word.substring(1)
+    if (isWeird(rest)) return word
+    val found = mutableSetOf<String>()
+    for (vowel in listOf("ㅏ", "ㅓ", "ㅗ", "ㅜ", "ㅡ", "ㅣ", "ㅐ", "ㅔ")) {
+        val candidate = HangulComposer.compose("ㅇ", vowel, first) +
+            rest
+        if (candidate in koDict) {
+            found.add(candidate)
+            if (found.size > 1) return word
         }
     }
     return if (found.size == 1) found.first() else word
