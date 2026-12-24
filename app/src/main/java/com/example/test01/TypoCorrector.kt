@@ -509,7 +509,13 @@ private val koDict: Set<String> by lazy {
         // 쓰면 다른 말이 후보로 바뀔 수 있어
         // exactProtectedWords에, 나오는·실제적으로는
         // wholeOnlyProtectedWords에 둡니다.
-        "웹", "없고", "들어가지"
+        "웹", "없고", "들어가지",
+        // 조합·폴더는 자주 쓰는 명사인데 사전에 없어
+        // 조합해서 -> 조금해서, 조합으로 -> 좋아으로처럼
+        // 제대로 쳐도 바뀌었습니다. 사전에 넣으면
+        // 조합+해서, 폴더+를처럼 나눠 볼 수 있고
+        // 제대로 친 말도 보호됩니다.
+        "조합", "폴더"
         // 정도는 사전 부품으로 넣으면 들릴정도 ->
         // 들리정도가 돼 exactProtectedWords에 둡니다.
     ))
@@ -572,7 +578,13 @@ private val exactProtectedWords = setOf(
 // 인정합니다.
 private val wholeOnlyProtectedWords = setOf(
     "줄여", "즐겨", "줄여줘", "들릴",
-    "나오는", "실제적으로"
+    "나오는", "실제적으로",
+    // 알려도 활용형이라 여기에 둡니다. 사전에 없어
+    // 알려 -> 열려로 바뀌었습니다. 앞쪽 부품으로
+    // 인정하면 즐겨입니다 -> 알려입니다처럼 제대로
+    // 친 말이 후보로 바뀌어, 통째로만 보호하고
+    // 알려줘는 어미 형태 보호의 어간으로만 씁니다.
+    "알려"
 )
 
 private fun isWeird(text: String): Boolean {
@@ -789,7 +801,7 @@ private fun backspaceVowelCorrection(
             isNeunjiDeunjiForm(candidate) ||
             isRiEndingForm(candidate)
     // 원래 말이 제대로 친 말이면 근처 모음이 있어도 둡니다.
-    if (recognized(word)) return word
+    if (recognized(word) || isEndingForm(word)) return word
     // 조사 의로 끝나는 말은 어간이 사전 말이면 그대로 둡니다.
     if (word.endsWith("의") &&
         recognized(word.dropLast(1))
@@ -808,9 +820,12 @@ private fun backspaceVowelCorrection(
         // 맞는처럼 사전에 통째로 없는 -는 형태와 찾아줘처럼
         // -줘로 끝나는 형태도, 끝 모음을 뺀 후보이면
         // 인정합니다. 예: 맞느느 -> 맞는, 찾아줘ㅣㅡ -> 찾아줘
+        // 사전 어간+동사 어미 형태도 마찬가지입니다.
+        // 예: 오타나며누 -> 오타나면 (면 뒤 ㅜ가 누로 합쳐짐)
         // 단어 중간 모음을 뺀 후보까지 인정하면 값싸다는 ->
         // 값싿는처럼 제대로 친 말이 바뀌므로 중간에서는
         // allowEnding을 켜지 않습니다.
+        if (allowEnding && isEndingForm(candidate)) return true
         if (allowEnding &&
             (candidate.endsWith("는") ||
                 candidate.endsWith("줘")) &&
@@ -1087,7 +1102,8 @@ fun correctWithPresses(
             val trimmed = trailingJamoTrimmed(normalized)
             if (trimmed != null &&
                 (trimmed in koDict || isSegmentedDictWord(trimmed) ||
-                    isParticleSegmentedWord(trimmed))
+                    isParticleSegmentedWord(trimmed) ||
+                    isEndingForm(trimmed))
             ) {
                 return trimmed
             }
@@ -1098,7 +1114,8 @@ fun correctWithPresses(
             val core = strayJamoTrimmed(word)
             if (core != null &&
                 (core in koDict || isSegmentedDictWord(core) ||
-                    isParticleSegmentedWord(core))
+                    isParticleSegmentedWord(core) ||
+                    isEndingForm(core))
             ) {
                 return core
             }
@@ -1216,7 +1233,8 @@ fun correctWithPresses(
         word in wholeOnlyProtectedWords ||
         isSegmentedDictWord(word) || isParticleSegmentedWord(word) ||
         isOneSyllableParticleForm(word) ||
-        isNeunjiDeunjiForm(word) || isRiEndingForm(word)
+        isNeunjiDeunjiForm(word) || isRiEndingForm(word) ||
+        isEndingForm(word)
     ) {
         return word
     }
@@ -1776,7 +1794,8 @@ private fun correctStrayPartCorrection(
         part in wholeOnlyProtectedWords ||
         isSegmentedDictWord(part) ||
         isParticleSegmentedWord(part) ||
-        isOneSyllableParticleForm(part)
+        isOneSyllableParticleForm(part) ||
+        isEndingForm(part)
     ) {
         return part
     }
@@ -1928,7 +1947,7 @@ private fun segmentedJongseongAdjacentCorrection(
 ): String {
     if (word.length < 3 || isWeird(word)) return word
     if (word in koDict || word in exactProtectedWords ||
-        word in wholeOnlyProtectedWords
+        word in wholeOnlyProtectedWords || isEndingForm(word)
     ) {
         return word
     }
@@ -2044,7 +2063,8 @@ private fun suggestionOnePressSubstitutionCorrection(
         isSegmentedDictWord(word) ||
         isParticleSegmentedWord(word) ||
         isOneSyllableParticleForm(word) ||
-        isNeunjiDeunjiForm(word) || isRiEndingForm(word)
+        isNeunjiDeunjiForm(word) || isRiEndingForm(word) ||
+        isEndingForm(word)
     ) {
         return word
     }
@@ -2309,7 +2329,7 @@ private fun strayJamoCorrectableSplitCorrection(
     ) {
         return word
     }
-    if (recognized(left)) return word
+    if (recognized(left) || isEndingForm(left)) return word
     val corrected = generalFinalCorrection(
         left, HangulComposer.pressesFor(left), deadline
     )
@@ -2340,7 +2360,11 @@ private fun extraSyllableBeforeParticleCorrection(
     word: String
 ): String {
     if (word.length < 4) return word
-    if (word in koDict || word in exactProtectedWords) return word
+    if (word in koDict || word in exactProtectedWords ||
+        isEndingForm(word)
+    ) {
+        return word
+    }
     if (!isSegmentedDictWord(word)) return word
     val particle = word.last().toString()
     if (particle !in setOf("이", "가", "은", "는", "을", "를")) {
@@ -2399,7 +2423,11 @@ private fun segmentedFinalVowelSwapCorrection(
     word: String
 ): String {
     if (word.length < 3) return word
-    if (word in koDict || word in exactProtectedWords) return word
+    if (word in koDict || word in exactProtectedWords ||
+        isEndingForm(word)
+    ) {
+        return word
+    }
     if (!isSegmentedDictWord(word)) return word
     val last = HangulComposer.decompose(word.last()) ?: return word
     val adjacentVowelSwap = mapOf(
@@ -2451,7 +2479,11 @@ private fun segmentedAnyVowelSwapCorrection(
     word: String
 ): String {
     if (word.length < 3) return word
-    if (word in koDict || word in exactProtectedWords) return word
+    if (word in koDict || word in exactProtectedWords ||
+        isEndingForm(word)
+    ) {
+        return word
+    }
     if (isWeird(word)) return word
     val first = word.substring(0, 1)
     if (first !in koDict && first !in exactProtectedWords) {
@@ -2564,7 +2596,7 @@ private fun extraVowelBeforeParticleCorrection(
 ): String {
     if (word.length < 4 || isWeird(word)) return word
     if (word in koDict || word in exactProtectedWords ||
-        word in wholeOnlyProtectedWords
+        word in wholeOnlyProtectedWords || isEndingForm(word)
     ) {
         return word
     }
@@ -2627,7 +2659,7 @@ private fun extraVowelBeforeParticleCorrection(
 private fun extraIeungSyllableCorrection(word: String): String {
     if (word.length < 4 || isWeird(word)) return word
     if (word in koDict || word in exactProtectedWords ||
-        word in wholeOnlyProtectedWords
+        word in wholeOnlyProtectedWords || isEndingForm(word)
     ) {
         return word
     }
@@ -2808,7 +2840,8 @@ private fun missingIeungBatchimCorrection(
     if (word in koDict || word in exactProtectedWords ||
         word in wholeOnlyProtectedWords ||
         isSegmentedDictWord(word) || isParticleSegmentedWord(word) ||
-        isNeunjiDeunjiForm(word) || isRiEndingForm(word)
+        isNeunjiDeunjiForm(word) || isRiEndingForm(word) ||
+        isEndingForm(word)
     ) {
         return word
     }
@@ -2878,6 +2911,45 @@ private fun isRiEndingForm(word: String): Boolean {
     }
     return false
 }
+
+/**
+ * 사전 어간(두 글자 이상) 뒤에 동사 어미가 붙은 형태인지
+ * 봅니다. 예: 만들+고, 오타+나면, 조합+해서, 확인+하지,
+ * 확인+하면서, 만들+지만, 폴더만들+고
+ *
+ * 사전에 통째로 없는 활용형이 옆 모음 교환·순서 바꾸기
+ * 후보로 바뀌지 않게 원래 말 보호에만 씁니다. 후보를
+ * 인정하는 쪽까지 넓히면 오타 입력이 어간+어미 형태의
+ * 후보로 바뀌어, 끝 낱자를 떼어 낸 말 인정에만 함께
+ * 씁니다. 어간은 사전 단어이거나 사전 단어 두 개를
+ * 붙여 친 말이어야 합니다.
+ */
+private fun isEndingForm(word: String): Boolean {
+    if (word.length < 3 || isWeird(word)) return false
+    for (ending in verbEndings) {
+        if (!word.endsWith(ending)) continue
+        val stem = word.dropLast(ending.length)
+        if (stem.length < 2) continue
+        if (stem in koDict || stem in exactProtectedWords ||
+            stem in wholeOnlyProtectedWords ||
+            isSegmentedDictWord(stem)
+        ) {
+            return true
+        }
+    }
+    return false
+}
+
+private val verbEndings = listOf(
+    "고", "면", "나면", "해서", "하면", "하고", "하지",
+    "해줘", "줘", "서", "하며", "하지만", "하니까",
+    "하는데", "하거나", "하든지", "하더라", "하네요",
+    "하죠", "하군요", "하라고", "하려고", "하도록",
+    "하세요", "하면서", "하거든", "하더니", "하는",
+    "하던", "하네", "하군", "죠", "려고", "도록", "네",
+    "군", "군요", "거나", "든지", "더라", "지만", "면서",
+    "거든", "더니", "던", "지", "라고", "까요", "네요"
+)
 
 /**
  * 키 하나만 옆 키로 잘못 누른 입력을 고칩니다.
