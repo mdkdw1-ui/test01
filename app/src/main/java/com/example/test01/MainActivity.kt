@@ -97,9 +97,17 @@ class MainActivity : AppCompatActivity() {
         val btnGroq = findViewById<Button>(R.id.btn_groq)
         val btnCustom = findViewById<Button>(R.id.btn_custom)
 
-        endpointInput.setText(prefs.getString("endpoint", GEMINI_ENDPOINT))
-        modelInput.setText(prefs.getString("model", GEMINI_MODEL))
-        keyInput.setText(prefs.getString("api_key", ""))
+        endpointInput.setText(
+            InputGuard.sanitizeEndpoint(prefs.getString("endpoint", GEMINI_ENDPOINT))
+                .ifEmpty { GEMINI_ENDPOINT }
+        )
+        modelInput.setText(
+            InputGuard.sanitizeModel(prefs.getString("model", GEMINI_MODEL))
+                .ifEmpty { GEMINI_MODEL }
+        )
+        keyInput.setText(
+            InputGuard.sanitizeApiKey(prefs.getString("api_key", ""))
+        )
 
         fun showTestResult(message: String) {
             testResult.text = message
@@ -148,10 +156,21 @@ class MainActivity : AppCompatActivity() {
         }
 
         fun saveSettings() {
+            // https 주소·허용 문자만 저장합니다. 잘못된 값은 빈 문자열이
+            // 되어 입력기에서 AI 요청을 보내지 않습니다.
             prefs.edit()
-                .putString("endpoint", endpointInput.text.toString().trim())
-                .putString("model", modelInput.text.toString().trim())
-                .putString("api_key", keyInput.text.toString().trim())
+                .putString(
+                    "endpoint",
+                    InputGuard.sanitizeEndpoint(endpointInput.text.toString())
+                )
+                .putString(
+                    "model",
+                    InputGuard.sanitizeModel(modelInput.text.toString())
+                )
+                .putString(
+                    "api_key",
+                    InputGuard.sanitizeApiKey(keyInput.text.toString())
+                )
                 .putBoolean("ai_enabled", true)
                 .apply()
         }
@@ -163,11 +182,11 @@ class MainActivity : AppCompatActivity() {
 
         findViewById<Button>(R.id.btn_test).setOnClickListener {
             saveSettings()
-            val endpoint = endpointInput.text.toString().trim()
-            val model = modelInput.text.toString().trim()
-            val apiKey = keyInput.text.toString().trim()
+            val endpoint = InputGuard.sanitizeEndpoint(endpointInput.text.toString())
+            val model = InputGuard.sanitizeModel(modelInput.text.toString())
+            val apiKey = InputGuard.sanitizeApiKey(keyInput.text.toString())
             if (endpoint.isBlank() || model.isBlank() || apiKey.isBlank()) {
-                showTestResult("엔드포인트, 모델, API Key를 모두 입력하세요.")
+                showTestResult("https:// 주소의 엔드포인트, 모델, API Key를 모두 입력하세요.")
                 return@setOnClickListener
             }
             showTestResult("테스트 중...")

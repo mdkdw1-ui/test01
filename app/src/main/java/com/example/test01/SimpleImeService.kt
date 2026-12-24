@@ -34,7 +34,6 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import org.json.JSONArray
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
@@ -171,12 +170,14 @@ class SimpleImeService : InputMethodService() {
     )
 
     private fun lastPunct(): String =
-        getSharedPreferences("kb_prefs", MODE_PRIVATE)
-            .getString("last_punct", ".") ?: "."
+        InputGuard.sanitizePunct(
+            getSharedPreferences("kb_prefs", MODE_PRIVATE)
+                .getString("last_punct", ".")
+        )
 
     private fun setLastPunct(mark: String) {
         getSharedPreferences("kb_prefs", MODE_PRIVATE)
-            .edit().putString("last_punct", mark).apply()
+            .edit().putString("last_punct", InputGuard.sanitizePunct(mark)).apply()
     }
 
     override fun onCreateInputView(): View {
@@ -376,11 +377,15 @@ class SimpleImeService : InputMethodService() {
             korean -> {
                 root.addView(keyRow(koRows[0], heightDp = 60, gridUnits = 8))
                 root.addView(keyRow(koRows[1], heightDp = 60, gridUnits = 8))
-                // ㅋ줄은 이전 위치 그대로, 백스페이스만 오른쪽 끝에 붙입니다.
+                // ㅋ줄은 이전 위치 그대로, 백스페이스는 ㅡ 오른쪽의
+                // 빈 0.5칸까지 합쳐 1.5칸으로 넓혔습니다. ㅡ와 ⌫ 사이에
+                // 터치가 먹히지 않던 틈이 없어지고 ⌫를 누르려다 빗나가는
+                // 일이 줄어듭니다. ㅡ의 터치 영역은 그대로입니다.
+                // 좌표는 KeyGeometry와 같습니다.
                 root.addView(
                     keyRow(
-                        koRows[2].dropLast(1) + listOf("", "⌫"),
-                        weights = listOf(1f, 1f, 1f, 1f, 1f, 1f, 0.5f, 1f),
+                        koRows[2].dropLast(1) + listOf("⌫"),
+                        weights = listOf(1f, 1f, 1f, 1f, 1f, 1f, 1.5f),
                         heightDp = 60,
                         gridUnits = 8,
                         leftSpacer = 0.5f
@@ -1495,9 +1500,17 @@ class SimpleImeService : InputMethodService() {
             return
         }
         val prefs = getSharedPreferences("ai_prefs", MODE_PRIVATE)
-        val endpoint = prefs.getString("endpoint", "") ?: ""
-        val apiKey = prefs.getString("api_key", "") ?: ""
-        val model = prefs.getString("model", "") ?: ""
+        // 저장소에서 읽을 때도 한 번 검증합니다. https가 아닌 주소나
+        // 제어문자가 섞인 값이면 빈 문자열이 되어 AI 요청을 건너뜁니다.
+        val endpoint = InputGuard.sanitizeEndpoint(
+            prefs.getString("endpoint", "")
+        )
+        val apiKey = InputGuard.sanitizeApiKey(
+            prefs.getString("api_key", "")
+        )
+        val model = InputGuard.sanitizeModel(
+            prefs.getString("model", "")
+        )
         // 추천 줄에서 직접 고른 후보는 AI로도 다시 바꾸지 않습니다.
         if (!composingChosen && aiEnabled() && !isSensitiveField() &&
             word.none { it.isDigit() } &&
@@ -1565,9 +1578,15 @@ class SimpleImeService : InputMethodService() {
         val before = ic.getTextBeforeCursor(2000, 0)?.toString() ?: return
         if (before.isBlank()) return
         val prefs = getSharedPreferences("ai_prefs", MODE_PRIVATE)
-        val endpoint = prefs.getString("endpoint", "") ?: ""
-        val apiKey = prefs.getString("api_key", "") ?: ""
-        val model = prefs.getString("model", "") ?: ""
+        val endpoint = InputGuard.sanitizeEndpoint(
+            prefs.getString("endpoint", "")
+        )
+        val apiKey = InputGuard.sanitizeApiKey(
+            prefs.getString("api_key", "")
+        )
+        val model = InputGuard.sanitizeModel(
+            prefs.getString("model", "")
+        )
         // 숫자가 섞인 전체 텍스트도 AI로 보내지 않습니다.
         if (aiEnabled() && !isSensitiveField() && before.none { it.isDigit() } &&
             endpoint.isNotBlank() && apiKey.isNotBlank() && model.isNotBlank() &&
@@ -1772,42 +1791,40 @@ class SimpleImeService : InputMethodService() {
 
     // ---------- 클립보드 기록 ----------
 
-    private fun clipboardHistory(): MutableList<String> {
-        val raw = getSharedPreferences("clip_prefs", MODE_PRIVATE)
-            .getString("history", "[]") ?: "[]"
-        val list = mutableListOf<String>()
-        try {
-            val arr = JSONArray(raw)
-            for (i in 0 until arr.length()) list.add(arr.getString(i))
-        } catch (_: Exception) {
-        }
-        return list
-    }
+    private fun clipboardHistory(): MutableList<String> =
+        InputGuard.sanitizeClipEntries(
+            getSharedPreferences("clip_prefs", MODE_PRIVATE)
+                .getString("history", "[]"),
+            maxEntries = InputGuard.MAX_CLIP_ENTRIES
+        ).toMutableList()
 
-    private fun pinnedClips(): MutableList<String> {
-        val raw = getSharedPreferences("clip_prefs", MODE_PRIVATE)
-            .getString("pinned", "[]") ?: "[]"
-        val list = mutableListOf<String>()
-        try {
-            val arr = JSONArray(raw)
-            for (i in 0 until arr.length()) list.add(arr.getString(i))
-        } catch (_: Exception) {
-        }
-        return list
-    }
+    private fun pinnedClips(): MutableList<String> =
+        InputGuard.sanitizeClipEntries(
+            getSharedPreferences("clip_prefs", MODE_PRIVATE)
+                .getString("pinned", "[]"),
+            maxEntries = InputGuard.MAX_PINNED_ENTRIES
+        ).toMutableList()
 
     private fun savePinnedClips(list: List<String>) {
-        val arr = JSONArray()
-        list.forEach { arr.put(it) }
         getSharedPreferences("clip_prefs", MODE_PRIVATE)
-            .edit().putString("pinned", arr.toString()).apply()
+            .edit().putString(
+                "pinned",
+                InputGuard.encodeClipEntries(
+                    list,
+                    maxEntries = InputGuard.MAX_PINNED_ENTRIES
+                )
+            ).apply()
     }
 
     private fun saveClipboardHistory(list: List<String>) {
-        val arr = JSONArray()
-        list.take(20).forEach { arr.put(it) }
         getSharedPreferences("clip_prefs", MODE_PRIVATE)
-            .edit().putString("history", arr.toString()).apply()
+            .edit().putString(
+                "history",
+                InputGuard.encodeClipEntries(
+                    list,
+                    maxEntries = InputGuard.MAX_CLIP_ENTRIES
+                )
+            ).apply()
     }
 
     /** 현재 클립보드 내용을 기록 맨 앞에 추가 */
@@ -1825,8 +1842,10 @@ class SimpleImeService : InputMethodService() {
             ) {
                 return
             }
-            val text = clip.getItemAt(0).coerceToText(this)?.toString()
-            if (text.isNullOrBlank()) return
+            // 제어문자·보이지 않는 방향 문자를 지우고 길이를 제한합니다.
+            val text = InputGuard.sanitizeClipText(
+                clip.getItemAt(0).coerceToText(this)?.toString()
+            ) ?: return
             // 기록 지우기 직후에는 같은 내용이 바로 되살아나지
             // 않게 합니다. 새로 복사하면 리스너가 이 표시를 풉니다.
             if (text == suppressedClipText) return

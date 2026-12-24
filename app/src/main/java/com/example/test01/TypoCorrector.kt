@@ -515,7 +515,35 @@ private val koDict: Set<String> by lazy {
         // 제대로 쳐도 바뀌었습니다. 사전에 넣으면
         // 조합+해서, 폴더+를처럼 나눠 볼 수 있고
         // 제대로 친 말도 보호됩니다.
-        "조합", "폴더"
+        "조합", "폴더",
+        // 2026-12-24 대화 오타(업데디트·사용자ㅜ편의성·
+        // 우서누신세계·면시점이라더·좌야하면·줅게·
+        // 생기게ㅜ업그레이드)의 목표 말과 제대로 친 말
+        // 보호용입니다. 사전에 없어 업데디트 -> 업데이트
+        // 후보를 인정하지 못했고, 적용 -> 저이용,
+        // 됩니다 -> 더입니다, 신세계 -> 시도세계처럼
+        // 제대로 친 말이 바뀌었습니다.
+        // 생기는 생기다의 어간이자 명사라 넣고, 게·후는
+        // 어미·뒤말로 나눠 볼 수 있게 넣습니다.
+        // 업데이트·신세계는 옆 자음 교환 후보로도 씁니다.
+        // 우선·봐야는 우서누 -> 우선, 좌야하면 -> 봐야하면
+        // 처럼 앞 부분이 사전 말이 될 때 인정합니다.
+        "업데이트", "사용자", "편의성", "우선", "신세계",
+        "봐야", "적용", "됩니다", "생기", "후",
+        // 제대로 친 흔한 동사 활용형·명사가 사전에 없어 조합·일반
+        // 교정으로 바뀌던 말입니다. 2026-12-24 검사에서 있다 -> 이라,
+        // 받다 -> 바다더, 결과 -> 거실과, 들어 -> 드디어,
+        // 같으면 -> 같오면, 국내 -> 구매, 사용해 -> 사요왜,
+        // 닫게 -> 단계, 듣지 -> 든지, 학과 -> 학교처럼 바뀌었고,
+        // 받침 뒤 같은 자음을 두 번 누른 입력(머꼬·바따·하꽈)이
+        // 이 말로 돌아오는 기준으로도 씁니다.
+        "있다", "없다", "받다", "받고", "받게", "받지", "받아",
+        "얻다", "얻고", "얻지", "걷다", "믿다", "듣다", "듣지", "묻다",
+        "닫게", "결과", "들어", "같으면", "국내", "사용해", "낮다",
+        "잊다", "맑다", "학과", "학기", "국기", "각국", "식구", "식구들",
+        "식기", "목격", "직급", "먹고", "먹게", "죽고", "죽게", "작가",
+        "작고", "맞지", "찾지", "늦지", "낮지", "젖지", "잊지",
+        "있었다", "없었다"
         // 정도는 사전 부품으로 넣으면 들릴정도 ->
         // 들리정도가 돼 exactProtectedWords에 둡니다.
     ))
@@ -808,7 +836,9 @@ private fun backspaceVowelCorrection(
     ) {
         return word
     }
-    val nearBackspace = setOf("ㅡ", "ㅣ", "ㅏ", "ㅜ", "ㅓ", "ㅔ")
+    // 백스페이스 근처 모음은 키 좌표에서 직접 계산합니다.
+    // ㅡ·ㅣ·ㅏ·ㅓ·ㅔ·ㅐ·ㅗ·ㅜ 와 변형(ㅖ·ㅒ·ㅕ·ㅛ·ㅠ·ㅢ)입니다.
+    val nearBackspace = KeyGeometry.nearBackspaceVowels()
     val vowels = setOf("ㅗ", "ㅐ", "ㅔ", "ㅓ", "ㅏ", "ㅣ", "ㅜ", "ㅡ")
     fun candidateOk(
         candidate: String,
@@ -898,8 +928,7 @@ private fun backspaceVowelCorrection(
         ) {
             return resolved
         }
-    }
-    // 2) 끝에 근처 모음이 두 개 잇달아 눌린 경우입니다.
+    }    // 2) 끝에 근처 모음이 두 개 잇달아 눌린 경우입니다.
     //    백스페이스를 누르려다 모음을 누르고, 지우려다
     //    다시 모음을 누른 경우까지 조합해 봅니다.
     //    예: 확이늬(확인+ㅡㅣ) -> 확인, 수저아ㅣ -> 수정
@@ -1594,6 +1623,15 @@ fun correctWithPresses(
         // 일반 로직으로 고칩니다. 예: 수장되며누 -> 수정되면,
         // 갗ㅇ느갓도 -> 같은것도
         if (final) {
+            // 기존 교정(키 빼기·조사 앞 여분 등)이 먼저 고치지
+            // 못한 경우에만, 스페이스 바로 위 ㅜ·ㅡ(ㅠ·ㅢ 포함)가
+            // 앞 음절에 섞여 버린 입력을 띄어 씁니다.
+            // 예: 우서누신세계 -> 우선 신세계, 사저누업데이트 -> 사전 업데이트
+            // 기존 교정이 먼저인 까닭은 서며우불일치 -> 서명불일치,
+            // 여해으동영상 -> 여행동영상처럼 띄어쓰기가 아니라
+            // ㅜ·ㅡ가 더 눌린 경우가 더 흔하기 때문입니다.
+            val mergedSpace = mergedSpaceVowelSplitCorrection(word)
+            if (mergedSpace != word) return mergedSpace
             val general = generalFinalCorrection(word, presses, deadline)
             if (general != word) return general
             // 일반 교정 후보가 없을 때만 끝 낱자를 떼어 냅니다.
@@ -1679,7 +1717,9 @@ private fun strayJamoSplitCorrection(word: String): String {
             isSegmentedDictWord(part) ||
             isParticleSegmentedWord(part) ||
             isOneSyllableParticleForm(part) ||
-            isNeunjiDeunjiForm(part)
+            isNeunjiDeunjiForm(part) ||
+            isRiEndingForm(part) ||
+            isEndingForm(part)
     fun sideOk(part: String): Boolean =
         if (part.length >= 2) {
             recognized(part)
@@ -1687,11 +1727,16 @@ private fun strayJamoSplitCorrection(word: String): String {
             (part in koDict || part in exactProtectedWords) &&
                 part !in particles
         }
+    // 스페이스 바로 위 ㅜ·ㅡ와 두 번 눌러 합쳐진 ㅠ·ㅢ,
+    // 백스페이스 근처 ㅣ 등이 낱자로 낀 경우를 봅니다.
+    val spaceVowels = setOf("ㅜ", "ㅡ", "ㅠ", "ㅢ")
     for (index in strayIndexes) {
-        if (word[index] != 'ㅜ' && word[index] != 'ㅡ') continue
+        if (word[index].toString() !in spaceVowels) continue
         val left = word.substring(0, index)
         val right = word.substring(index + 1)
         if (left.isEmpty() || right.isEmpty()) continue
+        // 자판 좌표와 어긋나는 낱자(ㅣ·ㅏ·ㅔ·ㅐ·ㅗ 등)는 위
+        // 스페이스 근처 모음이 아니므로 여기서 나누지 않습니다.
         if (right.length == 1) {
             if (!isWeird(left) && sideOk(left) && sideOk(right)) {
                 return "$left $right"
@@ -1729,6 +1774,7 @@ private fun strayJamoSplitCorrection(word: String): String {
         }
     }
     if (strayIndexes.size == 1 &&
+        word[strayIndexes.first()].toString() !in spaceVowels &&
         word[strayIndexes.first()] != 'ㅜ' &&
         word[strayIndexes.first()] != 'ㅡ'
     ) {
@@ -1750,6 +1796,101 @@ private fun strayJamoSplitCorrection(word: String): String {
         }
     }
     return word
+}
+
+/**
+ * 스페이스 바로 위 ㅜ·ㅡ(두 번 눌러 합쳐진 ㅠ·ㅢ 포함)를
+ * 스페이스 대신 눌러 앞 음절에 섞여 버린 입력을 띄어 씁니다.
+ * 예: 우선ㅜ신세계 -> 우선 신세계 (입력 모양 우서누신세계)
+ *     사전ㅜ업데이트 -> 사전 업데이트 (사저누업데이트)
+ *     적용ㅜ업그레이드 -> 적용 업그레이드 (적요우업그레이드)
+ *     연결ㅜ확인 -> 연결 확인 (연겨루확인)
+ *
+ * 두 모양을 봅니다.
+ * 1) 앞 음절의 받침이 ㅜ·ㅡ를 만나 다음 음절 초성으로 밀려난
+ *    경우(우서+누). 앞 음절은 받침이 없고, 다음 음절은 받침도
+ *    없이 밀려난 초성+ㅜ·ㅡ입니다. 그 초성을 앞 음절 받침으로
+ *    돌려 사전 말이 되고, 뒤가 사전 말·활용형·조사 형태로 인정될
+ *    때만 바꿉니다.
+ * 2) ㅜ로 끝나는 음절에 ㅜ가 또 눌려 ㅠ가 된 경우(후+ㅜ=휴).
+ *    예: 수정휴확인 -> 수정후 확인
+ *
+ * 앞뒤가 인정되는 후보가 하나로 좁혀질 때만 바꿉니다.
+ * 사전 조회는 음절 수의 몇 배라 확정 순간에도 키 반응을 늦추지
+ * 않습니다.
+ */
+private fun mergedSpaceVowelSplitCorrection(word: String): String {
+    if (word.length < 3 || isWeird(word)) return word
+    if (word in koDict || word in exactProtectedWords ||
+        word in wholeOnlyProtectedWords ||
+        isSegmentedDictWord(word) || isParticleSegmentedWord(word) ||
+        isOneSyllableParticleForm(word) || isNeunjiDeunjiForm(word) ||
+        isRiEndingForm(word) || isEndingForm(word)
+    ) {
+        return word
+    }
+    val spaceVowels = KeyGeometry.nearSpaceVowels()
+    val spaceVowelBases = setOf("ㅜ", "ㅡ")
+    fun recognized(part: String): Boolean =
+        part in koDict || part in exactProtectedWords ||
+            part in wholeOnlyProtectedWords ||
+            isSegmentedDictWord(part) ||
+            isParticleSegmentedWord(part) ||
+            isOneSyllableParticleForm(part) ||
+            isNeunjiDeunjiForm(part) ||
+            isRiEndingForm(part) ||
+            isEndingForm(part)
+    fun sideOk(part: String): Boolean =
+        if (part.length >= 2) {
+            recognized(part)
+        } else {
+            (part in koDict || part in exactProtectedWords) &&
+                part !in particles
+        }
+    val boundAfter = setOf("후", "전", "때", "중")
+    val found = mutableSetOf<String>()
+    for (i in 1 until word.length) {
+        val next = HangulComposer.decompose(word[i]) ?: continue
+        if (next.third.isNotEmpty()) continue
+        if (next.second !in spaceVowels) continue
+        val prev = HangulComposer.decompose(word[i - 1]) ?: continue
+        val right = word.substring(i + 1)
+        if (right.isEmpty()) continue
+        if (isWeird(right) || !sideOk(right)) continue
+        // 1) 받침이 밀려난 경우
+        if (prev.third.isEmpty() &&
+            HangulComposer.canBeJongseong(next.first[0])
+        ) {
+            val hasBase = next.second in spaceVowelBases ||
+                next.second == "ㅠ"
+            if (hasBase) {
+                val restored = HangulComposer.compose(
+                    prev.first, prev.second, next.first
+                )
+                val left = word.substring(0, i - 1) + restored
+                if (!isWeird(left) && sideOk(left)) {
+                    found.add("$left $right")
+                    if (found.size > 1) return word
+                }
+            }
+        }
+        // 2) ㅜ로 끝나는 음절에 ㅜ가 겹쳐 ㅠ가 된 경우
+        if (next.second == "ㅠ") {
+            val restored = HangulComposer.compose(next.first, "ㅜ")
+            val before = word.substring(0, i)
+            val left = before + restored
+            if (!isWeird(left) && sideOk(left)) {
+                found.add("$left $right")
+                if (found.size > 1) return word
+            } else if (before.isNotEmpty() && !isWeird(before) &&
+                sideOk(before) && restored in boundAfter
+            ) {
+                found.add("$before $restored $right")
+                if (found.size > 1) return word
+            }
+        }
+    }
+    return if (found.size == 1) found.first() else word
 }
 
 /**
@@ -2948,7 +3089,11 @@ private val verbEndings = listOf(
     "하세요", "하면서", "하거든", "하더니", "하는",
     "하던", "하네", "하군", "죠", "려고", "도록", "네",
     "군", "군요", "거나", "든지", "더라", "지만", "면서",
-    "거든", "더니", "던", "지", "라고", "까요", "네요"
+    "거든", "더니", "던", "지", "라고", "까요", "네요",
+    // 생기게·줄게처럼 어간 뒤에 -게가 붙은 형태도 제대로
+    // 친 말로 봅니다. 어간이 사전 말일 때만이라 아무 말이나
+    // 이 형태로 인정되지는 않습니다.
+    "게"
 )
 
 /**
@@ -3302,6 +3447,20 @@ private fun isParticleSegmentedWord(candidate: String): Boolean {
         if (stem in koDict || stem in exactProtectedWords ||
             isSegmentedDictWord(stem)) return true
     }
+    // 사전 말 뒤에 붙는 말하기 꼴(-이라더·-이라고 등)도 봅니다.
+    // 예: 면세점이라더 (면시점이라더 -> 면세점이라더).
+    // 어간이 사전 말일 때만이라 아무 말이나 이 꼴로 인정되지는 않습니다.
+    val speechSuffixes = setOf(
+        "이라더", "이라던", "이라더니", "이라더라", "이라고",
+        "이라는", "이라서", "이라도", "이라면", "이라니", "이라며"
+    )
+    for (suffix in speechSuffixes) {
+        if (candidate.endsWith(suffix)) {
+            val stem = candidate.dropLast(suffix.length)
+            if (stem in koDict || stem in exactProtectedWords ||
+                isSegmentedDictWord(stem)) return true
+        }
+    }
     return false
 }
 
@@ -3439,20 +3598,35 @@ private fun reinterpretDoubleConsonant(
         if (split != null && second.first == split.second &&
             doubleMap.containsKey(split.second)
         ) {
-            val candidate = word.substring(0, i) +
+            val head = word.substring(0, i) +
                 HangulComposer.compose(
                     first.first, first.second, split.first
-                ) +
-                HangulComposer.compose(
+                )
+            val tail = word.substring(i + 2)
+            val candidates = listOf(
+                // 겹받침의 뒤 자음을 쌍자음 초성으로 넘긴 해석: 낤시 -> 날씨,
+                // 긄세 -> 글쎄. 예: 줄게(줄+ㄱ+ㄱ+ㅔ)를 쥴게? 아니면
+                // 줅게 -> 줄께처럼 되는 해석입니다.
+                head + HangulComposer.compose(
                     doubleMap.getValue(split.second),
                     second.second, second.third
-                ) +
-                word.substring(i + 2)
-            if (candidate != word &&
-                (candidate in koDict || isSegmentedDictWord(candidate) ||
-                    isParticleSegmentedWord(candidate))
-            ) {
-                found.add(candidate)
+                ) + tail,
+                // 겹받침의 뒤 자음을 그대로 다음 음절 초성으로
+                // 읽는 해석입니다. 받침 ㄱ·ㄱ 기록에서는 첫 자음이
+                // 받침에 남고 둘째가 초성으로 넘어가는 2벌식 입력
+                // 방식이라, 예: 줅게 -> 줄게.
+                head + HangulComposer.compose(
+                    split.second, second.second, second.third
+                ) + tail
+            )
+            for (candidate in candidates) {
+                if (candidate != word &&
+                    (candidate in koDict ||
+                        isSegmentedDictWord(candidate) ||
+                        isParticleSegmentedWord(candidate))
+                ) {
+                    found.add(candidate)
+                }
             }
             continue
         }
@@ -3595,7 +3769,9 @@ private fun generalFinalCorrection(
     deadline: Long = System.currentTimeMillis() + 40
 ): String {
     if (word.length < 2 || word in koDict ||
-        word in exactProtectedWords) return word
+        word in exactProtectedWords ||
+        word in wholeOnlyProtectedWords ||
+        isEndingForm(word)) return word
     if (isSegmentedDictWord(word) || isParticleSegmentedWord(word)) {
         return word
     }
