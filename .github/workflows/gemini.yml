@@ -115,7 +115,7 @@ jobs:
           REPOSITORY: '${{ github.repository }}'
         run: |
           if [ -z "${GEMINI_API_KEY}" ]; then
-            gh issue comment "${ISSUE_NUMBER}" --repo "${REPOSITORY}" --body "Gemini CLI 워크플로는 설치됐지만 GEMINI_API_KEY Secret이 아직 없어 실행할 수 없습니다. https://aistudio.google.com/apikey 에서 무료 키를 발급해 Settings > Secrets and variables > Actions 에 GEMINI_API_KEY 로 등록해 주세요."
+            gh issue comment "${ISSUE_NUMBER}" --repo "${REPOSITORY}" --body "Gemini CLI workflow is installed but the GEMINI_API_KEY secret is missing. Create a free key at https://aistudio.google.com/apikey and add it as the GEMINI_API_KEY repository secret."
             echo "::error title=GEMINI_API_KEY missing::Register a free Gemini API key as the GEMINI_API_KEY repository secret."
             exit 1
           fi
@@ -126,8 +126,7 @@ jobs:
           ISSUE_NUMBER: '${{ steps.ctx.outputs.issue_number }}'
           REPOSITORY: '${{ github.repository }}'
           MESSAGE: >-
-            🤖 @${{ github.actor }} 요청을 받았습니다. Gemini CLI가 작업 중입니다.
-            진행 상황: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+            [bot] @${{ github.actor }} request received. Gemini CLI is working on it: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           gh issue comment "${ISSUE_NUMBER}" --body "${MESSAGE}" --repo "${REPOSITORY}"
 
@@ -231,13 +230,13 @@ jobs:
 
             Mode: ${{ steps.ctx.outputs.mode }}
 
-            If Mode is invoke:
+            If Mode is "invoke":
             - Read .gemini/issue.md and the relevant repository files, then write a concrete implementation plan.
             - Do NOT call any GitHub / MCP tool. Do NOT create branches or pull requests.
-            - Your final reply IS the plan: it is posted as an issue comment by the workflow. Write it in Markdown, in Korean (code identifiers in English), with sections: 목표, 바뤸 파일제준 내찡 입고, 싱나 설계(개널 설몡, 새로 �v�쪸을 테스트, 리스크/주의저 담성.
+            - Your final reply IS the plan: it is posted as an issue comment by the workflow. Write it in Markdown, in Korean (code identifiers in English), with sections: Goal, Files and changes, Core design (concepts), New tests, Risks.
             - Be concise: aim for under ~150 lines.
 
-            If Mode is plan-execute:
+            If Mode is "plan-execute":
             - Read .gemini/issue.md to find the approved plan, then implement it: create a branch, write the code and unit tests, and open a pull request against the default branch that references the issue. Use the GitHub MCP tools whose names start with mcp_github_ (for example mcp_github_create_or_update_file). Do not invent tool names.
             - Keep changes focused; add JUnit tests under app/src/test; the project builds with Kotlin/Gradle.
 
@@ -259,8 +258,8 @@ jobs:
           fi
           {
             printf '%s\n' "${SUMMARY}"
-            printf '\n---\n승인때면 이 관글 주소를 `@gemini-cli /approve <이 댓글 URL>` 이라고 답해 주세요.\n'
+            printf '\n---\nTo approve this plan, comment: `@gemini-cli /approve <this comment URL>`\n'
           } > plan.md
           url=$(gh issue comment "${ISSUE_NUMBER}" --repo "${REPOSITORY}" --body-file plan.md)
-          echo "posted: $url"
-          gh issue comment "${ISSUE_NUMBER}" --repo "${REPOSITORY}" --body "승인하려면: \`@gemini-cli /approve ${url}\`"
+          echo "posted: ${url}"
+          gh issue comment "${ISSUE_NUMBER}" --repo "${REPOSITORY}" --body "To approve: \`@gemini-cli /approve ${url}\`"
