@@ -994,6 +994,122 @@ private fun backspaceVowelCorrection(
 }
 
 /**
+ * 손가락이 키 경계에 가깝게 닿아 이웃 키를 잘못 눌렀을 가능성이
+ * 있는 입력을 터치 좌표로 고칩니다.
+ *
+ * touches는 누른 키 안의 터치 위치를 KeyGeometry 8칸 좌표계로 옮긴
+ * 값이고 presses(누른 키 기록)와 같은 길이입니다. 입력 중 자동으로
+ * 맞춘 자리처럼 좌표가 없는 자리는 null입니다.
+ *
+ * - 터치 지점에서 KeyGeometry.TOUCH_NEIGHBOR_RADIUS 안쪽에 있는
+ *   이웃 낱자 키(자음·모음 모두)를 후보로 봅니다. 키 중심을 눌렀으면
+ *   후보가 없어 아무 일도 하지 않습니다.
+ * - 한 자리를 이웃 키로 바꿔 조합한 말이 사전·보호 목록·나눠지는 말·
+ *   조사 형태·활용형으로 인정되고, 후보가 하나로 좁혀질 때만 바꿉니다.
+ *   예: ㅂ 대신 옆 ㅈ을 눌러 '수벙' -> '수정', ㄷ 대신 아래 ㅇ을 눌러
+ *   '던결' -> '연결', ㅋ 대신 옆 ㅌ을 눌러 '코큰' -> '토큰',
+ *   ㅏ 대신 옆 ㅓ를 눌러 '수장' -> '수정'.
+ * - 후보가 둘 이상이면 보수적으로 원래 입력을 둡니다.
+ * - 원래 말이 이미 제대로 친 말(보호 목록 포함)이면 건드리지 않습니다.
+ */
+private fun touchNeighborCorrection(
+    word: String,
+    presses: List<String>,
+    touches: List<Pair<Float, Float>?>?
+): String {
+    if (touches == null || touches.size != presses.size) return word
+    if (word.length < 2 || word.length > 12 || isWeird(word)) return word
+    if (presses.size !in 2..24) return word
+    if (presses.any {
+            it.length != 1 || it[0].code !in 0x3131..0x3163
+        }
+    ) {
+        return word
+    }
+    // 제대로 친 말은 터치가 키 경계에 가까워도 그대로 둡니다.
+    if (word in koDict || word in exactProtectedWords ||
+        word in wholeOnlyProtectedWords || isSegmentedDictWord(word) ||
+        isParticleSegmentedWord(word) || isOneSyllableParticleForm(word) ||
+        isNeunjiDeunjiForm(word) || isRiEndingForm(word) ||
+        isEndingForm(word)
+    ) {
+        return word
+    }
+    fun recognized(candidate: String): Boolean =
+        candidate in koDict || candidate in exactProtectedWords ||
+            candidate in wholeOnlyProtectedWords ||
+            isSegmentedDictWord(candidate) ||
+            isParticleSegmentedWord(candidate) ||
+            isOneSyllableParticleForm(candidate) ||
+            isNeunjiDeunjiForm(candidate) || isRiEndingForm(candidate) ||
+            isEndingForm(candidate)
+    // 자리마다 터치 지점에서 가까운 이웃 낱자 키 후보를 모읍니다.
+    val options = HashMap<Int, List<String>>()
+    for (i in presses.indices) {
+        val touch = touches[i] ?: continue
+        val near = KeyGeometry.touchNeighbors(
+            presses[i], touch.first, touch.second
+        )
+        if (near.isNotEmpty()) options[i] = near
+    }
+    if (options.isEmpty()) return word
+    val positions = options.keys.sorted()
+    val found = LinkedHashSet<String>()
+    // 1) 한 자리만 이웃 키로 잘못 눌렀다고 보고 바꿔 봅니다.
+    for (i in positions) {
+        for (key in options.getValue(i)) {
+            val candidatePresses = presses.toMutableList()
+            candidatePresses[i] = key
+            val candidate = composePresses(candidatePresses)
+            if (candidate != word && !isWeird(candidate) &&
+                recognized(candidate)
+            ) {
+                found.add(candidate)
+            }
+        }
+    }
+    if (found.size == 1) return found.first()
+    if (found.size > 1) return word
+    // 2) 단서가 둘 이상이면 두 자리를 함께 바꿔 봅니다. 후보가
+    //    너무 많아지지 않도록 자리 수는 다섯까지로 좁힙니다.
+    if (positions.size in 2..5) {
+        for (a in positions.indices) {
+            for (b in a + 1 until positions.size) {
+                val i = positions[a]
+                val j = positions[b]
+                for (ki in options.getValue(i)) {
+                    for (kj in options.getValue(j)) {
+                        val candidatePresses = presses.toMutableList()
+                        candidatePresses[i] = ki
+                        candidatePresses[j] = kj
+                        val candidate = composePresses(candidatePresses)
+                        if (candidate != word && !isWeird(candidate) &&
+                            recognized(candidate)
+                        ) {
+                            found.add(candidate)
+                        }
+                    }
+                }
+            }
+        }
+        if (found.size == 1) return found.first()
+    }
+    return word
+}
+
+/**
+ * 확정 순간에 터치 기반 이웃 키 교정만 따로 봅니다.
+ * 기존 shouldAutoCorrect가 false인 보통 단어라도, 손가락이 키 경계에
+ * 걸쳐 이웃 키(자음·모음)를 눌렀고 그 후보가 사전에 있는 말이면
+ * 바꿉니다. 터치가 키 중심이거나 제대로 친 말이면 그대로 돌려줍니다.
+ */
+fun correctTouchOnly(
+    word: String,
+    presses: List<String>,
+    touches: List<Pair<Float, Float>?>?
+): String = touchNeighborCorrection(word, presses, touches)
+
+/**
  * 누른 키 기록을 근거로 오타를 고칩니다.
  * 옆 키를 잘못 눌렀다고 보고 후보를 만들어, 사전에 있거나
  * 이상한 글자가 사라지는 후보가 있으면 그걸로 바꿉니다.
@@ -1005,7 +1121,11 @@ fun correctWithPresses(
     // final=true는 스페이스·엔터·커서 이동으로 단어를 확정하는
     // 순간입니다. 입력 중(final=false)에는 다음 모음이 붙을 수
     // 있어 끝 낱자를 건드리지 않습니다.
-    final: Boolean = false
+    final: Boolean = false,
+    // 누른 키마다의 터치 좌표(KeyGeometry 8칸 좌표계)입니다.
+    // pressHistory와 같은 길이이고, 좌표가 없는 자리는 null입니다.
+    // null이면(좌표 없이 부른 기존 호출) 터치 기반 교정은 건너뜁니다.
+    touches: List<Pair<Float, Float>?>? = null
 ): String {
     // autoOnly(묻지 않고 고치는 경로)에서는 맞춤법 사전 교정을
     // 적용하지 않습니다. 맞춤법은 추천 줄에서 골라야 바뀝니다.
@@ -1032,6 +1152,13 @@ fun correctWithPresses(
     if (autoOnly && final) {
         val backspaceVowel = backspaceVowelCorrection(word, presses)
         if (backspaceVowel != word) return backspaceVowel
+    }
+    // 터치 지점이 키 경계에 가까운 자리는 이웃 키(자음·모음 모두)로
+    // 잘못 눌렀을 수 있습니다. 터치 좌표가 있을 때만 보는 새 경로라
+    // 좌표 없이 부르는 기존 호출·테스트의 동작은 바뀌지 않습니다.
+    if (touches != null) {
+        val touchFixed = touchNeighborCorrection(word, presses, touches)
+        if (touchFixed != word) return touchFixed
     }
     if (!autoOnly) {
         val basic = correct(word)

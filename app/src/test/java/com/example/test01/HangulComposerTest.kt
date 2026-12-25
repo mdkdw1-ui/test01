@@ -1,6 +1,8 @@
 package com.example.test01
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HangulComposerTest {
@@ -119,5 +121,62 @@ class HangulComposerTest {
             listOf("ㄱ", "ㅏ", "ㅂ", "ㅅ"),
             HangulComposer.pressesFor("값")
         )
+    }
+
+    @Test
+    fun loneJamoBackspaceClearsComposingCleanly() {
+        // 단독 자음(ㅇ)·단독 모음을 백스페이스하면 빈 문자열이 됩니다.
+        assertEquals("", HangulComposer.dropLastJamo("ㅇ", "ㅇ"))
+        assertEquals("", HangulComposer.dropLastJamo("ㅇ"))
+        assertEquals("", HangulComposer.dropLastJamo("ㅋ", "ㅋ"))
+        assertEquals("", HangulComposer.dropLastJamo("ㅏ", "ㅏ"))
+        assertEquals("", HangulComposer.dropLastJamo("ㅡ"))
+        // 남은 낱자가 없으므로 누른 키 기록도 비어야 합니다.
+        assertEquals(emptyList<String>(), HangulComposer.pressesFor(""))
+        assertTrue(HangulComposer.isStandaloneJamo("ㅇ"))
+        assertTrue(HangulComposer.isStandaloneJamo("ㅏ"))
+        assertFalse(HangulComposer.isStandaloneJamo("가"))
+        assertFalse(HangulComposer.isStandaloneJamo(""))
+
+        // ㅇ 입력 -> 백스페이스 -> 빈 문자열
+        var text = HangulComposer.append("", "ㅇ")
+        assertEquals("ㅇ", text)
+        text = HangulComposer.dropLastJamo(text, "ㅇ")
+        assertEquals("", text)
+        assertEquals(emptyList<String>(), HangulComposer.pressesFor(text))
+    }
+
+    @Test
+    fun composingBackspaceAcrossSyllableBoundaryStaysInSync() {
+        // "강시" = ㄱ ㅏ ㅇ ㅅ ㅣ (마지막 ㅅ은 받침이 아니라 ㅣ와 합쳐진 다음 음절 초성)
+        val presses = listOf("ㄱ", "ㅏ", "ㅇ", "ㅅ", "ㅣ")
+        var text = ""
+        for (p in presses) text = HangulComposer.append(text, p)
+        assertEquals("강시", text)
+
+        // 1) ㅣ 백스페이스: 시 -> ㅅ 낱자 (강ㅅ)
+        text = HangulComposer.dropLastJamo(text, presses.last())
+        assertEquals("강ㅅ", text)
+        var synced = HangulComposer.pressesFor(text)
+        assertEquals(listOf("ㄱ", "ㅏ", "ㅇ", "ㅅ"), synced)
+        // 2) ㅅ 백스페이스: 강
+        text = HangulComposer.dropLastJamo(text, synced.last())
+        assertEquals("강", text)
+        synced = HangulComposer.pressesFor(text)
+        assertEquals(listOf("ㄱ", "ㅏ", "ㅇ"), synced)
+        // 3) 받침 ㅇ 백스페이스: 가
+        text = HangulComposer.dropLastJamo(text, synced.last())
+        assertEquals("가", text)
+        synced = HangulComposer.pressesFor(text)
+        assertEquals(listOf("ㄱ", "ㅏ"), synced)
+        // 4) ㅏ 백스페이스: ㄱ 낱자
+        text = HangulComposer.dropLastJamo(text, synced.last())
+        assertEquals("ㄱ", text)
+        synced = HangulComposer.pressesFor(text)
+        assertEquals(listOf("ㄱ"), synced)
+        // 5) 단독 자음 ㄱ 백스페이스: 빈 문자열
+        text = HangulComposer.dropLastJamo(text, synced.last())
+        assertEquals("", text)
+        assertEquals(emptyList<String>(), HangulComposer.pressesFor(text))
     }
 }

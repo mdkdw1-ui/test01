@@ -90,6 +90,10 @@ object HangulComposer {
     fun isVowel(c: Char): Boolean = JUNGSEONG.contains(c)
     fun canBeJongseong(c: Char): Boolean = JONGSEONG.contains(c)
 
+    /** 조합되지 않은 낱자 하나만 있는지 봅니다. 예: ㅇ, ㅏ, ㅋ */
+    fun isStandaloneJamo(text: String): Boolean =
+        text.length == 1 && text[0].code in 0x3131..0x3163
+
     /** 초성/중성/종성 -> 완성형 음절 1자 */
     fun compose(cho: String, jung: String, jong: String = ""): String {
         val choIdx = CHOSEONG.indexOf(cho)
@@ -193,6 +197,19 @@ object HangulComposer {
         if (text.isEmpty()) return text
         val last = text.last()
         val prefix = text.dropLast(1)
+        // 단독 자음·모음 낱자 하나만 남은 경우(예: ㅇ, ㅏ, ㅋ)는 누른 키
+        // 기록과 상관없이 그 낱자를 통째로 지워 빈 문자열로 되돌립니다.
+        // 예전에도 아래 끝에서 빈 문자열이 됐지만, 합쳐진 복합모음
+        // (ㅘ·ㅠ)이나 쌍자음(ㄲ)을 나누는 규칙과 섞이지 않도록 여기서
+        // 먼저 분명히 끝냅니다. 예: ㅇ 뒤 백스페이스 -> ""
+        if (text.length == 1 && last.code in 0x3131..0x3163) {
+            val lastStr = last.toString()
+            if (!SPLIT_VOWEL.containsKey(lastStr) &&
+                !DOUBLE_CONSONANTS.containsValue(lastStr)
+            ) {
+                return ""
+            }
+        }
         val decomp = decompose(last)
         if (decomp != null) {
             val (cho, jung, jong) = decomp

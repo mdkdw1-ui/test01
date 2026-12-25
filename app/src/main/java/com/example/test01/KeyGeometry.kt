@@ -130,11 +130,21 @@ object KeyGeometry {
     // 스페이스에 맞닿거나 살짝 붙은 키. ㅜ(0)·ㅡ(0.167)이 들어옵니다.
     private const val NEAR_SPACE = 0.5f
 
+    // 터치 지점이 누른 키의 경계에서 이만큼(칸) 안쪽이면, 손가락이
+    // 경계에 걸쳐 이웃 키를 잘못 눌렀을 가능성이 있다고 보고 이웃
+    // 키(자음·모음 모두)를 후보로 함께 봅니다. 키의 35% 폭입니다.
+    const val TOUCH_NEIGHBOR_RADIUS = 0.35f
+
     // 시프트·두 번 누르기로 만들어지는 모음도 실제 키 위치로 되돌립니다.
     // 예: ㅖ는 시프트+ㅔ, ㅠ는 ㅜ 두 번, ㅢ는 ㅡ+ㅣ.
     private val vowelBaseKey = mapOf(
         "ㅖ" to "ㅔ", "ㅒ" to "ㅐ", "ㅕ" to "ㅓ",
         "ㅛ" to "ㅗ", "ㅠ" to "ㅜ", "ㅢ" to "ㅡ"
+    )
+
+    // 시프트로 만들어지는 쌍자음도 실제 키 위치(기본 자음)로 되돌립니다.
+    private val consonantBaseKey = mapOf(
+        "ㄲ" to "ㄱ", "ㄸ" to "ㄷ", "ㅃ" to "ㅂ", "ㅆ" to "ㅅ", "ㅉ" to "ㅈ"
     )
 
     fun distance(a: KeyRect, b: KeyRect): Float {
@@ -143,7 +153,153 @@ object KeyGeometry {
         return kotlin.math.sqrt(dx * dx + dy * dy)
     }
 
-    private fun baseKey(key: String): String = vowelBaseKey[key] ?: key
+    /**
+     * 터치 지점 (x, y)에서 키 사각형까지의 거리입니다. 키 안이면 0입니다.
+     * 누른 키 중심이 아니라 실제 손가락이 닿은 자리를 기준으로
+     * 옆 키를 후보로 찾을 때 씁니다.
+     */
+    fun pointDistance(rect: KeyRect, x: Float, y: Float): Float {
+        val dx = maxOf(0f, maxOf(rect.left - x, x - rect.right))
+        val dy = maxOf(0f, maxOf(rect.top - y, y - rect.bottom))
+        return kotlin.math.sqrt(dx * dx + dy * dy)
+    }
+
+    private fun baseKey(key: String): String =
+        vowelBaseKey[key] ?: consonantBaseKey[key] ?: key
+
+    private fun isJamoKey(key: String): Boolean =
+        key.length == 1 &&
+            (HangulComposer.isConsonant(key[0]) ||
+                HangulComposer.isVowel(key[0]))
+
+    /**
+     * key 둘레 maxDistance(칸 단위) 안에 있는 이웃 키입니다.
+     * 키 사각형끼리의 거리(맞닿으면 0)가 가까운 순으로, 같으면
+     * 중심이 가까운 순으로 돌려줍니다. 기본은 한글 낱자(자음·모음)
+     * 키만이고, jamoOnly=false면 숫자·⌫·space 같은 키도 포함합니다.
+     * 예: neighbors("ㄱ") = ㄷ, ㅅ, ㅇ, ㅎ ...
+     */
+    fun neighbors(
+        key: String,
+        maxDistance: Float = 1f,
+        korean: Boolean = true,
+        jamoOnly: Boolean = true
+    ): List<String> {
+        val keys = if (korean) koreanKeys else englishKeys
+        val base = baseKey(key)
+        val rect = keys[base] ?: return emptyList()
+        val entries = keys.entries.toList()
+        return entries.withIndex()
+            .filter { (_, e) ->
+                e.key != key && e.key != base &&
+                    (!jamoOnly || isJamoKey(e.key))
+            }
+            .map { (index, e) ->
+                val d = distance(rect, e.value)
+                val center = kotlin.math.abs(e.value.centerX - rect.centerX) +
+                    kotlin.math.abs(e.value.centerY - rect.centerY)
+                Triple(index, e.key, d to center)
+            }
+            .filter { (_, _, dd) -> dd.first <= maxDistance + 1e-4f }
+            .sortedWith(
+                compareBy(
+                    { it.third.first }, { it.third.second }, { it.first }
+                )
+            )
+            .map { it.second }
+    }
+
+    /**
+     * 터치 지점 (x, y)에서 maxDistance(칸 단위) 안쪽에 있는
+     * 한글 낱자 키(자음·모음)입니다. 터치 지점에서 키 사각형까지
+     * 가까운 순으로 돌려줍니다.
+     */
+    fun neighborsAt(
+        x: Float,
+        y: Float,
+        maxDistance: Float = TOUCH_NEIGHBOR_RADIUS,
+        korean: Boolean = true,
+        limit: Int = 3
+    ): List<String> {
+        val keys = if (korean) koreanKeys else englishKeys
+        val entries = keys.entries.toList()
+        return entries.withIndex()
+            .filter { (_, e) -> isJamoKey(e.key) }
+            .map { (index, e) ->
+                val d = pointDistance(e.value, x, y)
+                val center = kotlin.math.abs(e.value.centerX - x) +
+                    kotlin.math.abs(e.value.centerY - y)
+                Triple(index, e.key, d to center)
+            }
+            .filter { (_, _, dd) -> dd.first <= maxDistance + 1e-4f }
+            .sortedWith(
+                compareBy(
+                    { it.third.first }, { it.third.second }, { it.first }
+                )
+            )
+            .take(limit)
+            .map { it.second }
+    }
+
+    /**
+     * 터치 지점 (x, y)을 받아, 누른 키(key) 말고도 손가락이 닿은
+     * 자리에서 가까운 이웃 낱자 키(자음·모음 모두)를 거리순으로
+     * 돌려줍니다. 터치가 키 중심이면 빈 목록입니다.
+     * 예: ㅂ의 오른쪽 끝을 누르면 [ㅈ], ㄱ의 아래쪽 끝이면 [ㅇ].
+     */
+    fun touchNeighbors(
+        key: String,
+        x: Float,
+        y: Float,
+        radius: Float = TOUCH_NEIGHBOR_RADIUS,
+        korean: Boolean = true,
+        limit: Int = 3
+    ): List<String> {
+        val base = baseKey(key)
+        return neighborsAt(x, y, radius, korean, limit + 1)
+            .filter { it != key && it != base }
+            .take(limit)
+    }
+
+    /**
+     * 누른 키를 맨 앞에 두고, 터치 지점에서 가까운 이웃 키 후보를
+     * 잇따라 붙여 돌려줍니다. 맨 앞(누른 키)이 가장 유력한 후보이고,
+     * 교정에서는 이 순서대로 후보를 검증합니다.
+     */
+    fun touchCandidates(
+        key: String,
+        x: Float,
+        y: Float,
+        radius: Float = TOUCH_NEIGHBOR_RADIUS,
+        korean: Boolean = true,
+        limit: Int = 3
+    ): List<String> =
+        (listOf(key) + touchNeighbors(key, x, y, radius, korean, limit))
+            .distinct()
+            .take(limit)
+
+    /**
+     * 버튼 뷰 안의 터치 좌표(px)를 KeyGeometry의 8칸 좌표계로
+     * 옮깁니다. 버튼은 자기 칸을 꽉 채우므로 뷰 안의 비율을 키
+     * 사각형에 그대로 대응시킵니다. 키를 찾을 수 없거나 뷰 크기를
+     * 아직 모르면 null입니다.
+     */
+    fun toGridPoint(
+        key: String,
+        localX: Float,
+        localY: Float,
+        viewWidth: Float,
+        viewHeight: Float,
+        korean: Boolean = true
+    ): Pair<Float, Float>? {
+        if (viewWidth <= 0f || viewHeight <= 0f) return null
+        val keys = if (korean) koreanKeys else englishKeys
+        val rect = keys[key] ?: return null
+        val nx = (localX / viewWidth).coerceIn(0f, 1f)
+        val ny = (localY / viewHeight).coerceIn(0f, 1f)
+        return (rect.left + nx * rect.width) to
+            (rect.top + ny * (rect.bottom - rect.top))
+    }
 
     fun isNearBackspace(key: String): Boolean {
         val rect = koreanKeys[baseKey(key)] ?: return false

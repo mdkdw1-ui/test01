@@ -70,6 +70,10 @@ class SimpleImeService : InputMethodService() {
     // 일반 입력창으로 돌아오면 원래 상태로 되돌립니다.
     private var koreanBeforeForcedEnglish: Boolean? = null
     private val pressHistory = mutableListOf<String>()
+    // 누른 키의 터치 좌표입니다(KeyGeometry 8칸 좌표계). pressHistory와
+    // 같은 길이로 유지하고, 교정·백스페이스로 조합을 다시 맞춘 자리는
+    // 좌표가 없으니 null입니다.
+    private val pressTouches = mutableListOf<Pair<Float, Float>?>()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var backspaceRepeating = false
     private var speechRecognizer: SpeechRecognizer? = null
@@ -95,6 +99,7 @@ class SimpleImeService : InputMethodService() {
     private var undoGeneration = -1
     private var undoComposing = ""
     private var undoPresses: List<String> = emptyList()
+    private var undoTouches: List<Pair<Float, Float>?> = emptyList()
     private var undoChosen = false
     private var undoPrevLength = 0
     private var undoShiftOn = false
@@ -595,6 +600,12 @@ class SimpleImeService : InputMethodService() {
         composing = undoComposing
         pressHistory.clear()
         pressHistory.addAll(undoPresses)
+        pressTouches.clear()
+        if (undoTouches.size == undoPresses.size) {
+            pressTouches.addAll(undoTouches)
+        } else {
+            repeat(undoPresses.size) { pressTouches.add(null) }
+        }
         composingChosen = undoChosen
         prevComposingLength = undoPrevLength
         if (shiftOn != undoShiftOn) {
@@ -602,6 +613,34 @@ class SimpleImeService : InputMethodService() {
             updateShiftLabels()
         }
         currentInputConnection?.setComposingText(composing, 1)
+    }
+
+    /** 누른 키 기록과 터치 좌표를 함께 비우고 새 기록에 맞춥니다. */
+    private fun resetPressHistory(presses: List<String> = emptyList()) {
+        pressHistory.clear()
+        pressHistory.addAll(presses)
+        pressTouches.clear()
+        repeat(presses.size) { pressTouches.add(null) }
+    }
+
+    /**
+     * 확정 순간의 교정입니다. 기존 자동 교정 대상이면 전체 교정을
+     * 보고, 아니면 터치 지점이 키 경계에 가까운 자리의 이웃 키
+     * (자음·모음) 교정만 따로 봅니다.
+     */
+    private fun finalCorrection(
+        word: String,
+        presses: List<String>,
+        touches: List<Pair<Float, Float>?>
+    ): String {
+        return if (shouldAutoCorrect(word, presses)) {
+            TypoCorrector.correctWithPresses(
+                word, presses, autoOnly = true, final = true,
+                touches = touches
+            )
+        } else {
+            TypoCorrector.correctTouchOnly(word, presses, touches)
+        }
     }
 
     /**
@@ -631,17 +670,29 @@ class SimpleImeService : InputMethodService() {
                     firedOnDown = false
                     keyPressGeneration++
                     val generation = keyPressGeneration
+                    // 누른 키 안의 터치 위치를 KeyGeometry 좌표로 옮겨
+                    // 키 기록과 함께 남깁니다. 키 경계에 가까운 탭이면
+                    // 교정이 이웃 키(자음·모음)를 후보로 봅니다.
+                    val touch = KeyGeometry.toGridPoint(
+                        key,
+                        event.getX(event.actionIndex),
+                        event.getY(event.actionIndex),
+                        btn.width.toFloat(),
+                        btn.height.toFloat(),
+                        korean
+                    )
                     // 길게 누르기 기호가 있는 키만 되돌릴 상태를 둡니다.
                     if (longPressSymbols.containsKey(key)) {
                         undoGeneration = generation
                         undoComposing = composing
                         undoPresses = pressHistory.toList()
+                        undoTouches = pressTouches.toList()
                         undoChosen = composingChosen
                         undoPrevLength = prevComposingLength
                         undoShiftOn = shiftOn
                     }
                     firedOnDown = true
-                    onKey(key)
+                    onKey(key, touch)
                     val runnable = Runnable {
                         // 화면이 다시 만들어졌거나 그 사이 다른 키를
                         // 눌렀으면 옛 길게 누르기가 뒤늦게 입력되지
@@ -820,7 +871,7 @@ class SimpleImeService : InputMethodService() {
         prevComposingLength = 0
         composingChosen = false
         // A new editor must not inherit correction context from the previous field.
-        pressHistory.clear()
+        resetPressHistory()
         pendingAccidentalPunct = false
         // 이전 입력창의 탭 기록이 새 입력창의 첫 선택과 합쳐져
         // 클립보드가 예상치 못하게 뜨지 않게 합니다.
@@ -932,7 +983,7 @@ class SimpleImeService : InputMethodService() {
                     composingEnd = -1
                     prevComposingLength = 0
                     composingChosen = false
-                    pressHistory.clear()
+                    resetPressHistory()
                     clearSuggestions()
                     return
                 }
@@ -952,12 +1003,9 @@ class SimpleImeService : InputMethodService() {
                         composingEnd
                     }
                     var lengthDelta = 0
-                    if (ic != null && regionStart >= 0 &&
-                        shouldAutoCorrect(composing, pressHistory)
-                    ) {
-                        val corrected = TypoCorrector.correctWithPresses(
-                            composing, pressHistory,
-                            autoOnly = true, final = true
+                    if (ic != null && regionStart >= 0) {
+                        val corrected = finalCorrection(
+                            composing, pressHistory, pressTouches.toList()
                         )
                         if (corrected != composing) {
                             if (candidatesStart < 0 &&
@@ -992,7 +1040,7 @@ class SimpleImeService : InputMethodService() {
                     composingEnd = -1
                     prevComposingLength = 0
                     composingChosen = false
-                    pressHistory.clear()
+                    resetPressHistory()
                     clearSuggestions()
                     return
                 }
@@ -1029,7 +1077,7 @@ class SimpleImeService : InputMethodService() {
         super.onFinishInputView(finishingInput)
     }
 
-    private fun onKey(key: String) {
+    private fun onKey(key: String, touch: Pair<Float, Float>? = null) {
         lastKeyAt = System.currentTimeMillis()
         vibrate()
         val ic = currentInputConnection ?: return
@@ -1124,7 +1172,10 @@ class SimpleImeService : InputMethodService() {
                 }
                 prevComposingLength = composing.length
                 composingChosen = false
-                if (korean) pressHistory.add(input)
+                if (korean) {
+                    pressHistory.add(input)
+                    pressTouches.add(touch)
+                }
                 composing = if (korean) {
                     HangulComposer.append(composing, input)
                 } else {
@@ -1140,15 +1191,15 @@ class SimpleImeService : InputMethodService() {
                             pressHistory[pressHistory.lastIndex - 1]
                     if (standaloneJamo || doublePress) {
                         val corrected = TypoCorrector.correctWithPresses(
-                            composing, pressHistory, autoOnly = true
+                            composing, pressHistory, autoOnly = true,
+                            touches = pressTouches.toList()
                         )
                         if (corrected != composing) {
                             composing = corrected
                             // 글자가 바뀌었으면 누른 키 기록도 지금
                             // 글자 기준으로 맞춥니다. 옛 기록이 남으면
                             // 다음 확정 때 엉뚱한 교정이 다시 걸립니다.
-                            pressHistory.clear()
-                            pressHistory.addAll(
+                            resetPressHistory(
                                 HangulComposer.pressesFor(composing)
                             )
                         }
@@ -1178,7 +1229,7 @@ class SimpleImeService : InputMethodService() {
             composingEnd = -1
             prevComposingLength = 0
             composingChosen = false
-            pressHistory.clear()
+            resetPressHistory()
             ic.commitText("", 1)
             return
         }
@@ -1195,10 +1246,11 @@ class SimpleImeService : InputMethodService() {
         composing = HangulComposer.dropLastJamo(
             composing, pressHistory.lastOrNull()
         )
-        pressHistory.clear()
-        if (korean) {
-            pressHistory.addAll(HangulComposer.pressesFor(composing))
-        }
+        // 단독 자음(ㅇ 등)·단독 모음도 여기서 빈 문자열로 지워지고,
+        // 누른 키 기록과 터치 좌표도 남은 조합 글자 기준으로 맞춥니다.
+        resetPressHistory(
+            if (korean) HangulComposer.pressesFor(composing) else emptyList()
+        )
         // 밑줄 조합 영역을 다시 지정한 뒤 지웁니다. 커서가 다른 곳에
         // 있어도 원래 커서 위치가 아니라 조합 중인 글자가 지워집니다.
         if (composingStart >= 0 && composingEnd > composingStart) {
@@ -1215,6 +1267,9 @@ class SimpleImeService : InputMethodService() {
                 composingEnd = -1
             }
         }
+        // 단독 낱자(ㅇ 등)까지 지워 조합이 비었으면 지난 글자의
+        // 추천 후보가 남지 않게 비웁니다.
+        if (composing.isEmpty()) clearSuggestions()
     }
 
     // 단모음·단자음 오타와 쌍자음만 묻지 않고 고치고,
@@ -1348,6 +1403,7 @@ class SimpleImeService : InputMethodService() {
         val generation = suggestionGeneration.incrementAndGet()
         val composingSnapshot = composing
         val pressesSnapshot = pressHistory.toList()
+        val touchesSnapshot = pressTouches.toList()
         val beforeSnapshot = if (composingSnapshot.isEmpty()) {
             currentInputConnection
                 ?.getTextBeforeCursor(50, 0)?.toString()
@@ -1377,7 +1433,8 @@ class SimpleImeService : InputMethodService() {
             } else {
                 nextWordMode = false
                 val corrected = TypoCorrector.correctWithPresses(
-                    composingSnapshot, pressesSnapshot
+                    composingSnapshot, pressesSnapshot,
+                    touches = touchesSnapshot
                 )
                 candidates = (listOf(composingSnapshot, corrected) +
                     TypoCorrector.completions(composingSnapshot))
@@ -1417,12 +1474,11 @@ class SimpleImeService : InputMethodService() {
                                 // 되돌리지 않고, 누른 키 기록도 후보
                                 // 기준으로 맞춥니다.
                                 composingChosen = true
-                                pressHistory.clear()
-                                if (korean) {
-                                    pressHistory.addAll(
+                                resetPressHistory(
+                                    if (korean) {
                                         HangulComposer.pressesFor(composing)
-                                    )
-                                }
+                                    } else emptyList()
+                                )
                                 currentInputConnection
                                     ?.setComposingText(composing, 1)
                                 refreshSuggestions()
@@ -1441,11 +1497,9 @@ class SimpleImeService : InputMethodService() {
         val ic = currentInputConnection ?: return
         if (composing.isNotEmpty()) {
             ic.commitText(
-                if (shouldAutoCorrect(composing, pressHistory)) {
-                    TypoCorrector.correctWithPresses(
-                        composing, pressHistory, autoOnly = true, final = true
-                    )
-                } else composing,
+                finalCorrection(
+                    composing, pressHistory, pressTouches.toList()
+                ),
                 1
             )
             composing = ""
@@ -1454,7 +1508,7 @@ class SimpleImeService : InputMethodService() {
         composingEnd = -1
         prevComposingLength = 0
         composingChosen = false
-        pressHistory.clear()
+        resetPressHistory()
         clearSuggestions()
     }
 
@@ -1491,7 +1545,8 @@ class SimpleImeService : InputMethodService() {
         composingStart = -1
         composingEnd = -1
         val presses = pressHistory.toList()
-        pressHistory.clear()
+        val touches = pressTouches.toList()
+        resetPressHistory()
         if (word.isEmpty()) {
             composingChosen = false
             prevComposingLength = 0
@@ -1520,11 +1575,7 @@ class SimpleImeService : InputMethodService() {
             // 기기 내 자동 교정(ㅔ/ㅣ 교환 등)을 먼저 적용합니다.
             // AI가 같은 단어를 돌려주면 폴백이 실행되지 않아
             // 로컬 교정이 통째로 빠지기 때문입니다.
-            val local = if (shouldAutoCorrect(word, presses)) {
-                TypoCorrector.correctWithPresses(
-                    word, presses, autoOnly = true, final = true
-                )
-            } else word
+            val local = finalCorrection(word, presses, touches)
             composingChosen = false
             prevComposingLength = 0
             ic.commitText("$local ", 1)
@@ -1559,11 +1610,7 @@ class SimpleImeService : InputMethodService() {
                 }
             }
         } else {
-            val committed = if (shouldAutoCorrect(word, presses)) {
-                TypoCorrector.correctWithPresses(
-                    word, presses, autoOnly = true, final = true
-                )
-            } else word
+            val committed = finalCorrection(word, presses, touches)
             composingChosen = false
             prevComposingLength = 0
             ic.commitText(committed + " ", 1)

@@ -3887,4 +3887,154 @@ class TypoCorrectorTest {
         check("같으면", "ㄱ", "ㅏ", "ㅌ", "ㅇ", "ㅡ", "ㅁ", "ㅓ", "ㅓ", "ㄴ")
         check("국내", "ㄱ", "ㅜ", "ㄱ", "ㄴ", "ㅐ")
     }
+
+    // ---- Issue #1: 터치 좌표 기반 인접 키(자음·모음) 교정 ----
+    // touches는 pressHistory와 같은 길이이고, 누른 키 안의 터치 위치를
+    // KeyGeometry 8칸 좌표계로 옮긴 값입니다. 좌표가 없는 자리는 null.
+
+    @Test
+    fun touchNearKeyBoundaryCorrectsConsonantTypos() {
+        // ㅂ(0..1, 1..2)의 오른쪽 경계를 눌러 ㅈ 대신 ㅂ이 들어간 '수벙'
+        val sujeongPresses = listOf("ㅅ", "ㅜ", "ㅂ", "ㅓ", "ㅇ")
+        val sujeongTouches = listOf<Pair<Float, Float>?>(
+            null, null, 0.96f to 1.5f, null, null
+        )
+        assertEquals(
+            "수정",
+            TypoCorrector.correctTouchOnly("수벙", sujeongPresses, sujeongTouches)
+        )
+        assertEquals(
+            "수정",
+            TypoCorrector.correctWithPresses(
+                "수벙", sujeongPresses, autoOnly = true, final = true,
+                touches = sujeongTouches
+            )
+        )
+        // ㄷ(2..3, 1..2)의 아래 경계를 눌러 ㅇ 대신 ㄷ이 들어간 '뎐결'
+        val yeongyeolPresses =
+            listOf("ㄷ", "ㅕ", "ㄴ", "ㄱ", "ㅕ", "ㄹ")
+        val yeongyeolTouches = listOf<Pair<Float, Float>?>(
+            2.5f to 1.97f, null, null, null, null, null
+        )
+        assertEquals(
+            "연결",
+            TypoCorrector.correctTouchOnly(
+                "뎐결", yeongyeolPresses, yeongyeolTouches
+            )
+        )
+        assertEquals(
+            "연결",
+            TypoCorrector.correctWithPresses(
+                "뎐결", yeongyeolPresses, autoOnly = true, final = true,
+                touches = yeongyeolTouches
+            )
+        )
+        // ㅋ(0.5..1.5, 3..4)의 오른쪽 경계를 눌러 ㅌ 대신 ㅋ이 들어간 '코큰'
+        val tokenPresses = listOf("ㅋ", "ㅗ", "ㅋ", "ㅡ", "ㄴ")
+        val tokenTouches = listOf<Pair<Float, Float>?>(
+            1.45f to 3.5f, null, null, null, null
+        )
+        assertEquals(
+            "토큰",
+            TypoCorrector.correctTouchOnly("코큰", tokenPresses, tokenTouches)
+        )
+        // ㅇ(2..3, 2..3)의 왼쪽 경계를 눌러 ㄴ 대신 ㅇ이 들어간 '사징'
+        val sajinPresses = listOf("ㅅ", "ㅏ", "ㅈ", "ㅣ", "ㅇ")
+        val sajinTouches = listOf<Pair<Float, Float>?>(
+            null, null, null, null, 2.05f to 2.5f
+        )
+        assertEquals(
+            "사진",
+            TypoCorrector.correctTouchOnly("사징", sajinPresses, sajinTouches)
+        )
+        // ㅅ(4..5, 1..2)의 왼쪽 경계를 눌러 받침 ㄱ 대신 ㅅ이 들어간 '가좃'
+        val gajokPresses = listOf("ㄱ", "ㅏ", "ㅈ", "ㅗ", "ㅅ")
+        val gajokTouches = listOf<Pair<Float, Float>?>(
+            null, null, null, null, 4.05f to 1.5f
+        )
+        assertEquals(
+            "가족",
+            TypoCorrector.correctTouchOnly("가좃", gajokPresses, gajokTouches)
+        )
+        // 첫 자음 ㄱ/ㅅ 오타: '가람'의 ㄱ 오른쪽 끝을 누르면 ㅅ 후보 -> '사람'
+        // (보통 단어라 shouldAutoCorrect 밖이므로 correctTouchOnly 경로)
+        val garamPresses = listOf("ㄱ", "ㅏ", "ㄹ", "ㅏ", "ㅁ")
+        val garamTouches = listOf<Pair<Float, Float>?>(
+            3.97f to 1.5f, null, null, null, null
+        )
+        assertEquals(
+            "사람",
+            TypoCorrector.correctTouchOnly("가람", garamPresses, garamTouches)
+        )
+    }
+
+    @Test
+    fun touchNearKeyBoundaryCorrectsVowelTypos() {
+        // ㅏ(6..7, 2..3)의 왼쪽 경계를 눌러 ㅓ 대신 ㅏ가 들어간 '수장'
+        val presses = listOf("ㅅ", "ㅜ", "ㅈ", "ㅏ", "ㅇ")
+        val touches = listOf<Pair<Float, Float>?>(
+            null, null, null, 6.05f to 2.5f, null
+        )
+        assertEquals(
+            "수정",
+            TypoCorrector.correctTouchOnly("수장", presses, touches)
+        )
+        assertEquals(
+            "수정",
+            TypoCorrector.correctWithPresses(
+                "수장", presses, autoOnly = true, final = true,
+                touches = touches
+            )
+        )
+        // 추천 줄 계산(autoOnly=false)에서도 같은 후보를 돌려줍니다.
+        assertEquals(
+            "수정",
+            TypoCorrector.correctWithPresses(
+                "수장", presses, autoOnly = false, final = false,
+                touches = touches
+            )
+        )
+    }
+
+    @Test
+    fun touchCorrectionIsConservative() {
+        // 키 한가운데를 누르면 이웃 후보가 없어 그대로 둡니다.
+        val subeongPresses = listOf("ㅅ", "ㅜ", "ㅂ", "ㅓ", "ㅇ")
+        val centerTouches = listOf<Pair<Float, Float>?>(
+            null, null, 0.5f to 1.5f, null, null
+        )
+        assertEquals(
+            "수벙",
+            TypoCorrector.correctTouchOnly("수벙", subeongPresses, centerTouches)
+        )
+        // 이미 사전에 있는 제대로 친 말은 키 경계를 눌러도 바뀌지 않습니다.
+        // '시안'의 ㅏ 오른쪽 끝은 옆 ㅣ(시인)를 가리키지만 원래 말을 지킵니다.
+        val sianPresses = listOf("ㅅ", "ㅣ", "ㅇ", "ㅏ", "ㄴ")
+        val sianTouches = listOf<Pair<Float, Float>?>(
+            null, null, null, 6.96f to 2.5f, null
+        )
+        assertEquals(
+            "시안",
+            TypoCorrector.correctTouchOnly("시안", sianPresses, sianTouches)
+        )
+        assertEquals(
+            "시안",
+            TypoCorrector.correctWithPresses(
+                "시안", sianPresses, autoOnly = true, final = true,
+                touches = sianTouches
+            )
+        )
+        // 터치 좌표가 없으면 좌표 기반 교정은 하지 않습니다.
+        assertEquals(
+            "수벙",
+            TypoCorrector.correctTouchOnly("수벙", subeongPresses, null)
+        )
+        // 좌표 길이가 키 기록과 다르면 무시합니다.
+        assertEquals(
+            "수벙",
+            TypoCorrector.correctTouchOnly(
+                "수벙", subeongPresses, listOf(0.96f to 1.5f)
+            )
+        )
+    }
 }
