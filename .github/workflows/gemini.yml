@@ -118,11 +118,11 @@ jobs:
       - name: 'Check GEMINI_API_KEY secret'
         env:
           GH_TOKEN: '${{ github.token }}'
-          SECRET_PRESENT: "${{ secrets.GEMINI_API_KEY != '' }}"
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           ISSUE_NUMBER: '${{ steps.ctx.outputs.issue_number }}'
           REPOSITORY: '${{ github.repository }}'
         run: |
-          if [ "${SECRET_PRESENT}" != "true" ]; then
+          if [ -z "${GEMINI_API_KEY}" ]; then
             gh issue comment "${ISSUE_NUMBER}" --repo "${REPOSITORY}" --body "$(cat <<'EOF'
           🤖 Gemini CLI 워크플로는 설치됐지만 `GEMINI_API_KEY` Secret이 아직 없어 실행할 수 없습니다.
 
