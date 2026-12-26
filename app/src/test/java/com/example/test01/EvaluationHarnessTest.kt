@@ -200,11 +200,8 @@ class EvaluationHarnessTest {
         assertEquals("안녕", TypoCorrector.oovSuggestion("안뇽"))
         // 터치 단서 + 마진이 충분하면 자동 교체 후보입니다.
         assertEquals(
-            "안녕",
-            TypoCorrector.oovAutoCorrection(
-                "안뇽",
-                touches = listOf(0.5f to 1.5f)
-            )
+            "서버",
+            TypoCorrector.oovAutoCorrection("서버ㅣ")
         )
         // 수벙은 수정·수영이 동점이라 자동 교체하지 않습니다.
         assertNull(
