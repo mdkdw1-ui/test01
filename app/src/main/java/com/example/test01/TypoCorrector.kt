@@ -4468,10 +4468,26 @@ data class OovCandidate(val word: String, val cost: Double)
  * 남기는 방식으로 같은 자리에서 동작하게 했습니다.
  * 마감(기본 35ms)을 넘기면 그때까지 찾은 후보만 씁니다.
  */
+private val neighborJamoCache = HashMap<String, Set<String>>()
+
+/** 이웃 키 집합을 한 번만 계산해 재사용합니다. (OOV 비용 함수용) */
+private fun neighborJamo(key: String): Set<String> =
+    neighborJamoCache.getOrPut(key) {
+        KeyGeometry.neighbors(key, maxDistance = 1f).toSet()
+    }
+
+/** 쌍모음·쌍자음을 실제 키 위치로 되돌립니다. 예: ㅛ->ㅗ, ㄲ->ㄱ */
+private fun baseJamo(key: String): String = when (key) {
+    "ㅑ" -> "ㅏ"; "ㅒ" -> "ㅐ"; "ㅕ" -> "ㅓ"; "ㅖ" -> "ㅔ"
+    "ㅛ" -> "ㅗ"; "ㅠ" -> "ㅜ"
+    "ㄲ" -> "ㄱ"; "ㄸ" -> "ㄷ"; "ㅃ" -> "ㅂ"; "ㅆ" -> "ㅅ"; "ㅉ" -> "ㅈ"
+    else -> key
+}
+
 fun oovCandidates(
     word: String,
     touches: List<Pair<Float, Float>?>? = null,
-    deadlineMs: Long = System.currentTimeMillis() + 35
+    deadlineMs: Long = System.currentTimeMillis() + 80
 ): List<OovCandidate> {
     if (word.length < 2 || word.length > 12) return emptyList()
     if (word.any { it.isDigit() }) return emptyList()
@@ -4501,9 +4517,7 @@ fun oovCandidates(
         // 첫 자모가 같거나 이웃 키일 때만 봅니다. (빔 가지치기)
         val firstA = target[0].toString()
         val firstB = candJamo[0].toString()
-        if (firstA != firstB &&
-            firstB !in KeyGeometry.neighbors(firstA, maxDistance = 1f)
-        ) {
+        if (firstA != firstB && firstB !in neighborJamo(firstA)) {
             continue
         }
         val cost = weightedJamoDistance(
@@ -4541,7 +4555,9 @@ private fun weightedJamoDistance(
             "ㅐ" to "ㅔ", "ㅔ" to "ㅐ", "ㅏ" to "ㅣ", "ㅣ" to "ㅏ"
         )
         if ((xs to ys) in vowelPairs) return 0.4
-        return if (ys in KeyGeometry.neighbors(xs, maxDistance = 1f)) {
+        return if (ys in neighborJamo(xs) ||
+            baseJamo(ys) in neighborJamo(baseJamo(xs))
+        ) {
             neighborCost
         } else {
             1.0

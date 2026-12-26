@@ -182,7 +182,7 @@ class EvaluationHarnessTest {
         assertNull(TypoCorrector.layoutSuggestion("api"))
         // 낱자가 깨진 한글 입력은 영타로 봅니다.
         assertEquals(
-            "hello", TypoCorrector.layoutSuggestion("ㅗ디ㅣㅣㅐ")
+            "hello", TypoCorrector.layoutSuggestion("ㅗ디ㅣㅐ")
         )
         // 제대로 친 한글은 영문으로 권하지 않습니다.
         assertNull(TypoCorrector.layoutSuggestion("확인"))

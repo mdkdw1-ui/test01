@@ -43,16 +43,109 @@ object LayoutConverter {
      * 조합은 이 키보드 규칙(단모음 두 번 = ㅑㅕㅛㅠ 등)을 따릅니다.
      */
     fun englishToKorean(text: String): String {
-        var result = ""
-        for (c in text) {
-            val jamo = enToJamo[c] ?: enToJamo[c.lowercaseChar()]
-            result = if (jamo != null) {
-                HangulComposer.append(result, jamo)
-            } else {
-                result + c
+        // 영타 조합은 이 키보드의 쌍자음 규칙(ㄱㄱ=ㄲ)과 다릅니다.
+        // 학교(gkrry)처럼 받침 ㄱ 뒤 초성 ㄱ이 이어지면 ㄲ로
+        // 합치지 않고 학+교로 나눠야 합니다. 그래서 자모열을
+        // 초성·중성·종성으로 직접 나눠 조합합니다.
+        val sb = StringBuilder()
+        val jamo = mutableListOf<String>()
+        fun flush() {
+            if (jamo.isNotEmpty()) {
+                sb.append(composeJamoSequence(jamo))
+                jamo.clear()
             }
         }
-        return result
+        for (c in text) {
+            val mapped = enToJamo[c] ?: enToJamo[c.lowercaseChar()]
+            if (mapped != null) {
+                jamo.add(mapped)
+            } else {
+                flush()
+                sb.append(c)
+            }
+        }
+        flush()
+        return sb.toString()
+    }
+
+    private fun composeJamoSequence(jamo: List<String>): String {
+        val compoundJung = mapOf(
+            "ㅗㅏ" to "ㅘ", "ㅗㅐ" to "ㅙ", "ㅗㅣ" to "ㅚ",
+            "ㅜㅓ" to "ㅝ", "ㅜㅔ" to "ㅞ", "ㅜㅣ" to "ㅟ",
+            "ㅡㅣ" to "ㅢ"
+        )
+        fun isCons(index: Int): Boolean =
+            index < jamo.size && jamo[index].length == 1 &&
+                HangulComposer.isConsonant(jamo[index][0])
+        fun isVowel(index: Int): Boolean =
+            index < jamo.size && jamo[index].length == 1 &&
+                HangulComposer.isVowel(jamo[index][0])
+        val sb = StringBuilder()
+        var i = 0
+        while (i < jamo.size) {
+            if (!isCons(i) || !isVowel(i + 1)) {
+                sb.append(jamo[i])
+                i++
+                continue
+            }
+            val cho = jamo[i]
+            var jung = jamo[i + 1]
+            i += 2
+            if (isVowel(i)) {
+                compoundJung[jung + jamo[i]]?.let {
+                    jung = it
+                    i++
+                }
+            }
+            // 뒤에 이어지는 자음 수로 받침을 정합니다.
+            var consRun = 0
+            while (isCons(i + consRun)) consRun++
+            var jong = ""
+            when {
+                consRun == 1 && !isVowel(i + 1) -> {
+                    jong = jamo[i]
+                    i++
+                }
+                consRun == 2 && isVowel(i + 2) -> {
+                    // 학+교처럼 첫 자음만 받침, 둘째는 다음 초성
+                    jong = jamo[i]
+                    i++
+                }
+                consRun == 2 -> {
+                    val combined = HangulComposer.combineJongseong(
+                        jamo[i], jamo[i + 1]
+                    )
+                    if (combined != null) {
+                        jong = combined
+                        i += 2
+                    } else {
+                        jong = jamo[i]
+                        i++
+                    }
+                }
+                consRun >= 3 -> {
+                    val combined = HangulComposer.combineJongseong(
+                        jamo[i], jamo[i + 1]
+                    )
+                    if (combined != null && jamo[i] != jamo[i + 1]) {
+                        jong = combined
+                        i += 2
+                    } else {
+                        jong = jamo[i]
+                        i++
+                    }
+                }
+            }
+            if (jong.isNotEmpty() &&
+                !HangulComposer.canBeJongseong(jong[0])
+            ) {
+                sb.append(HangulComposer.compose(cho, jung))
+                sb.append(jong)
+            } else {
+                sb.append(HangulComposer.compose(cho, jung, jong))
+            }
+        }
+        return sb.toString()
     }
 
     /**
