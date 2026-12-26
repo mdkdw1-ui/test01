@@ -68,6 +68,10 @@ class SimpleImeService : InputMethodService() {
     // 숫자·비밀번호 입력창에서 영문으로 강제하기 전의 한글 상태입니다.
     // 일반 입력창으로 돌아오면 원래 상태로 되돌립니다.
     private var koreanBeforeForcedEnglish: Boolean? = null
+    // v2.22: 설정 화면 '내 단어 사전'을 마지막으로 불러온 원문입니다.
+    // 입력창을 열 때마다 비교해 바뀌었으면 다시 적재합니다.
+    private var lastUserDictRaw: String? = null
+    private var userDictLoaded = false
     private val pressHistory = mutableListOf<String>()
     // 누른 키의 터치 좌표입니다(KeyGeometry 8칸 좌표계). pressHistory와
     // 같은 길이로 유지하고, 교정·백스페이스로 조합을 다시 맞춘 자리는
@@ -128,13 +132,15 @@ class SimpleImeService : InputMethodService() {
         rememberClipboard()
         // 교정 거부(학습 금지) 목록을 불러옵니다.
         // 사용자 사전이 저장돼 있으면 검증해 얹습니다.
-        TypoCorrector.loadUserDictionary(
-            getSharedPreferences("user_dictionary", MODE_PRIVATE)
-                .getString("words_text", null)
-        )
+        val savedDict = getSharedPreferences(
+            UserDictionaryUi.PREFS, MODE_PRIVATE
+        ).getString(UserDictionaryUi.KEY_TEXT, null)
+        lastUserDictRaw = savedDict
+        userDictLoaded = true
+        TypoCorrector.loadUserDictionary(savedDict)
         CorrectionGuard.loadBlocked(
-            getSharedPreferences("correction_guard", MODE_PRIVATE)
-                .getStringSet("never_auto_correct", emptySet())
+            getSharedPreferences(UserDictionaryUi.GUARD_PREFS, MODE_PRIVATE)
+                .getStringSet(UserDictionaryUi.KEY_BLOCKED, emptySet())
                 ?: emptySet()
         )
     }
@@ -908,8 +914,25 @@ class SimpleImeService : InputMethodService() {
     private fun aiEnabled(): Boolean =
         getSharedPreferences("ai_prefs", MODE_PRIVATE).getBoolean("ai_enabled", false)
 
+    /**
+     * v2.22: 설정 화면의 '내 단어 사전'을 바꿨으면 키보드를 다시
+     * 열 때 바로 반영합니다. 마지막으로 불러온 원문과 다를 때만
+     * 검증·적재하므로 입력창을 열 때마다 드는 비용은 문자열 비교뿐입니다.
+     */
+    private fun syncUserDictionaryFromPrefs() {
+        val raw = getSharedPreferences(
+            UserDictionaryUi.PREFS, MODE_PRIVATE
+        ).getString(UserDictionaryUi.KEY_TEXT, null)
+        if (!userDictLoaded || raw != lastUserDictRaw) {
+            lastUserDictRaw = raw
+            userDictLoaded = true
+            TypoCorrector.loadUserDictionary(raw)
+        }
+    }
+
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        syncUserDictionaryFromPrefs()
         composing = ""
         composingStart = -1
         composingEnd = -1

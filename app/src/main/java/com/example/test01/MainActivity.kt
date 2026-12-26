@@ -13,6 +13,7 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
@@ -35,6 +36,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvVersionBadge: TextView
     private lateinit var tvImeStatus: TextView
     private lateinit var tvImeStatusHint: TextView
+    private lateinit var tvUserDictStatus: TextView
+    private lateinit var tvUserDictResult: TextView
+    private lateinit var etUserDict: EditText
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -51,6 +55,7 @@ class MainActivity : AppCompatActivity() {
         tvImeStatus = findViewById(R.id.tv_ime_status)
         tvImeStatusHint = findViewById(R.id.tv_ime_status_hint)
         applyVersionBadge()
+        setupUserDictionaryCard()
 
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) !=
             PackageManager.PERMISSION_GRANTED
@@ -208,6 +213,84 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         refreshImeStatus()
+        refreshUserDictionaryStatus()
+    }
+
+    // ------------------------------------------------- v2.22 내 단어 사전
+
+    /**
+     * 설정 화면의 '내 단어 사전' 카드를 연결합니다.
+     * 저장하는 SharedPreferences(`user_dictionary` / `words_text`)는 키보드
+     * 서비스가 읽는 것과 같고, 같은 프로세스의 [TypoCorrector] 오버레이도
+     * 바로 다시 적재해 키보드를 껐다 켜지 않아도 다음 단어부터 반영됩니다.
+     */
+    private fun setupUserDictionaryCard() {
+        val dictPrefs = getSharedPreferences(UserDictionaryUi.PREFS, MODE_PRIVATE)
+        val guardPrefs = getSharedPreferences(UserDictionaryUi.GUARD_PREFS, MODE_PRIVATE)
+        tvUserDictStatus = findViewById(R.id.tv_user_dict_status)
+        tvUserDictResult = findViewById(R.id.tv_user_dict_result)
+        etUserDict = findViewById(R.id.et_user_dict)
+        etUserDict.setText(dictPrefs.getString(UserDictionaryUi.KEY_TEXT, "") ?: "")
+
+        TypoCorrector.loadUserDictionary(dictPrefs.getString(UserDictionaryUi.KEY_TEXT, null))
+        refreshUserDictionaryStatus()
+
+        findViewById<Button>(R.id.btn_user_dict_save).setOnClickListener {
+            val result = UserDictionaryUi.save(etUserDict.text?.toString())
+            dictPrefs.edit().putString(UserDictionaryUi.KEY_TEXT, result.savedText).apply()
+            val loaded = TypoCorrector.loadUserDictionary(result.savedText)
+            etUserDict.setText(result.savedText)
+            showUserDictionaryResult(
+                if (loaded == result.wordCount) {
+                    result.message
+                } else {
+                    result.message + " 학습 금지 단어는 빼고 ${loaded}개를 적용했습니다."
+                }
+            )
+            refreshUserDictionaryStatus()
+            Toast.makeText(this, R.string.user_dict_saved_toast, Toast.LENGTH_SHORT).show()
+        }
+
+        findViewById<Button>(R.id.btn_blocked_clear).setOnClickListener {
+            val blocked = guardPrefs.getStringSet(
+                UserDictionaryUi.KEY_BLOCKED, emptySet()
+            )?.toSet() ?: emptySet()
+            if (blocked.isEmpty()) {
+                showUserDictionaryResult(UserDictionaryUi.blockedClearMessage(0))
+                return@setOnClickListener
+            }
+            AlertDialog.Builder(this)
+                .setTitle(R.string.btn_blocked_clear)
+                .setMessage(
+                    "교정 직후 백스페이스로 거부해 자동 교정을 막아 둔 단어 " +
+                        blocked.size + "개를 비울까요?\n비우면 이 단어들도 다시 자동 교정됩니다."
+                )
+                .setPositiveButton("비우기") { _, _ ->
+                    guardPrefs.edit().remove(UserDictionaryUi.KEY_BLOCKED).apply()
+                    CorrectionGuard.loadBlocked(emptyList())
+                    showUserDictionaryResult(
+                        UserDictionaryUi.blockedClearMessage(blocked.size) +
+                            " (" + UserDictionaryUi.blockedPreview(blocked) + ")"
+                    )
+                    refreshUserDictionaryStatus()
+                }
+                .setNegativeButton("취소", null)
+                .show()
+        }
+    }
+
+    private fun refreshUserDictionaryStatus() {
+        if (!::tvUserDictStatus.isInitialized) return
+        val blocked = getSharedPreferences(UserDictionaryUi.GUARD_PREFS, MODE_PRIVATE)
+            .getStringSet(UserDictionaryUi.KEY_BLOCKED, emptySet())?.size ?: 0
+        tvUserDictStatus.text = UserDictionaryUi.statusLine(
+            TypoCorrector.userDictionarySize(), blocked
+        )
+    }
+
+    private fun showUserDictionaryResult(message: String) {
+        tvUserDictResult.text = message
+        tvUserDictResult.visibility = View.VISIBLE
     }
 
     @Suppress("DEPRECATION")

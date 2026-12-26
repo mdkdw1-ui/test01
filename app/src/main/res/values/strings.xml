@@ -18,7 +18,7 @@
 
     <string name="header_eyebrow">SMART HANGUL KEYBOARD</string>
     <string name="header_tagline">정확한 한글 입력을 위한 나만의 키보드</string>
-    <string name="version_badge">v2.05</string>
+    <string name="version_badge">v2.22</string>
     <string name="ime_hint_active">이 키보드가 기본 입력기로 설정되어 사용 중입니다.</string>
     <string name="ime_hint_pending">키보드가 활성화되어 있습니다. 기본 키보드로 선택해 주세요.</string>
     <string name="ime_hint_off">먼저 아래에서 키보드를 활성화해 주세요.</string>
@@ -36,4 +36,12 @@
     <string name="label_model">모델</string>
     <string name="label_api_key">API Key</string>
     <string name="save_and_test">설정 저장 및 연결 확인</string>
+
+    <string name="user_dict_title">내 단어 사전</string>
+    <string name="user_dict_badge">학습 보호</string>
+    <string name="user_dict_desc">자주 쓰는 이름·전문 용어·주소를 한 줄에 하나씩 넣으면 키보드가 이 단어를 오타로 고치지 않고, 완성·비슷한 단어 추천에도 넣습니다. 교정 직후 백스페이스로 거부한 단어는 학습 금지 목록에 쌓여 다시 자동 교정되지 않습니다.</string>
+    <string name="user_dict_hint">예: 동신병원\n응암역효성해링턴플레이스</string>
+    <string name="user_dict_save">사전 저장</string>
+    <string name="btn_blocked_clear">학습 금지 비우기</string>
+    <string name="user_dict_saved_toast">내 단어 사전 저장됨</string>
 </resources>
