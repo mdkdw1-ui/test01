@@ -20,6 +20,7 @@ object AiCorrector {
             lastError = "엔드포인트/모델/키가 비어 있습니다"
             return null
         }
+        var conn: HttpURLConnection? = null
         return try {
             val url = URL(endpoint.trim())
             // API 키를 평문 HTTP로 보내지 않습니다. 같은 기기의
@@ -31,13 +32,14 @@ object AiCorrector {
                 lastError = "HTTPS 엔드포인트만 사용할 수 있습니다"
                 return null
             }
-            val conn = url.openConnection() as HttpURLConnection
-            conn.requestMethod = "POST"
-            conn.setRequestProperty("Content-Type", "application/json")
-            conn.setRequestProperty("Authorization", "Bearer ${apiKey.trim()}")
-            conn.doOutput = true
-            conn.connectTimeout = 8000
-            conn.readTimeout = 15000
+            val connection = url.openConnection() as HttpURLConnection
+            conn = connection
+            connection.requestMethod = "POST"
+            connection.setRequestProperty("Content-Type", "application/json")
+            connection.setRequestProperty("Authorization", "Bearer ${apiKey.trim()}")
+            connection.doOutput = true
+            connection.connectTimeout = 8000
+            connection.readTimeout = 15000
 
             val messages = JSONArray().apply {
                 put(JSONObject().apply {
@@ -60,12 +62,12 @@ object AiCorrector {
                 put("temperature", 0.0)
             }.toString()
 
-            conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
 
-            val code = conn.responseCode
+            val code = connection.responseCode
             if (code !in 200..299) {
                 val err = try {
-                    val stream = conn.errorStream
+                    val stream = connection.errorStream
                     if (stream == null) {
                         ""
                     } else {
@@ -81,7 +83,7 @@ object AiCorrector {
             }
 
             val resp = BufferedReader(
-                InputStreamReader(conn.inputStream, Charsets.UTF_8)
+                InputStreamReader(connection.inputStream, Charsets.UTF_8)
             ).use { readCapped(it) }
             val json = JSONObject(resp)
             val out = json.getJSONArray("choices")
@@ -100,6 +102,9 @@ object AiCorrector {
         } catch (e: Exception) {
             lastError = "${e.javaClass.simpleName}: ${e.message}"
             null
+        } finally {
+            // 연결을 닫지 않으면 소켓이 남아 다음 요청이 늦어집니다.
+            conn?.disconnect()
         }
     }
 

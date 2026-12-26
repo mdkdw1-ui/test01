@@ -38,7 +38,6 @@ import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
-import kotlin.concurrent.thread
 
 class SimpleImeService : InputMethodService() {
 
@@ -88,6 +87,13 @@ class SimpleImeService : InputMethodService() {
     // 백그라운드에서 합니다. 계산이 늦게 끝나도 그 사이 친
     // 글자와 다르면 결과를 버립니다.
     private val suggestionExecutor = Executors.newSingleThreadExecutor()
+    // AI 교정·OOV 근사 검색은 전용 단일 스레드에서 돌립니다.
+    // thread {}를 매번 만들면 요청이 쌓일 때 스레드가 늘어납니다.
+    private val aiExecutor = Executors.newSingleThreadExecutor()
+    // 교정 직후 추천 줄 ↺ 원문 되돌리기용입니다.
+    private var pendingUndoOriginal: String? = null
+    private var pendingUndoCorrected: String? = null
+    private var pendingUndoAtMs = 0L
     private val suggestionGeneration = AtomicInteger(0)
     // 시프트는 화면을 통째로 다시 만들지 않고 키 글자만 바꿉니다.
     // 다시 만들면 키 수십 개를 새로 그리는 동안 다음 터치가
@@ -120,6 +126,17 @@ class SimpleImeService : InputMethodService() {
         clipListener = listener
         clipboard.addPrimaryClipChangedListener(listener)
         rememberClipboard()
+        // 교정 거부(학습 금지) 목록을 불러옵니다.
+        // 사용자 사전이 저장돼 있으면 검증해 얹습니다.
+        TypoCorrector.loadUserDictionary(
+            getSharedPreferences("user_dictionary", MODE_PRIVATE)
+                .getString("words_text", null)
+        )
+        CorrectionGuard.loadBlocked(
+            getSharedPreferences("correction_guard", MODE_PRIVATE)
+                .getStringSet("never_auto_correct", emptySet())
+                ?: emptySet()
+        )
     }
 
     override fun onDestroy() {
@@ -130,6 +147,7 @@ class SimpleImeService : InputMethodService() {
         backspaceRunnable = null
         suggestionGeneration.incrementAndGet()
         suggestionExecutor.shutdownNow()
+        aiExecutor.shutdownNow()
         voiceContinuous = false
         speechRecognizer?.destroy()
         speechRecognizer = null
@@ -636,10 +654,37 @@ class SimpleImeService : InputMethodService() {
         return if (shouldAutoCorrect(word, presses)) {
             TypoCorrector.correctWithPresses(
                 word, presses, autoOnly = true, final = true,
-                touches = touches
+                touches = touches, korean = korean
             )
         } else {
-            TypoCorrector.correctTouchOnly(word, presses, touches)
+            TypoCorrector.correctTouchOnly(
+                word, presses, touches, korean = korean
+            )
+        }
+    }
+
+    private fun saveBlockedWords() {
+        getSharedPreferences("correction_guard", MODE_PRIVATE)
+            .edit()
+            .putStringSet(
+                "never_auto_correct", CorrectionGuard.blockedWords()
+            )
+            .apply()
+    }
+
+    /**
+     * 자동 교정이 확정됐을 때 기록합니다. 교정 직후 백스페이스나
+     * 추천 줄 ↺ 원문 되돌리기로 거부하면 학습 금지 목록에
+     * 들어갑니다. 민감 입력창·숫자 섞인 단어는 기록하지 않습니다.
+     */
+    private fun recordFinalCorrection(original: String, corrected: String) {
+        if (original == corrected) return
+        val sensitive = isSensitiveField()
+        CorrectionGuard.recordCorrection(original, corrected, sensitive)
+        if (!sensitive && original.none { it.isDigit() }) {
+            pendingUndoOriginal = original
+            pendingUndoCorrected = corrected
+            pendingUndoAtMs = System.currentTimeMillis()
         }
     }
 
@@ -1172,10 +1217,10 @@ class SimpleImeService : InputMethodService() {
                 }
                 prevComposingLength = composing.length
                 composingChosen = false
-                if (korean) {
-                    pressHistory.add(input)
-                    pressTouches.add(touch)
-                }
+                // 영문 모드에서도 누른 키·터치 좌표를 기록합니다.
+                // 영문 터치 경계 교정과 영타 추천에 씁니다.
+                pressHistory.add(input)
+                pressTouches.add(touch)
                 composing = if (korean) {
                     HangulComposer.append(composing, input)
                 } else {
@@ -1192,7 +1237,7 @@ class SimpleImeService : InputMethodService() {
                     if (standaloneJamo || doublePress) {
                         val corrected = TypoCorrector.correctWithPresses(
                             composing, pressHistory, autoOnly = true,
-                            touches = pressTouches.toList()
+                            touches = pressTouches.toList(), korean = korean
                         )
                         if (corrected != composing) {
                             composing = corrected
@@ -1221,6 +1266,16 @@ class SimpleImeService : InputMethodService() {
     private fun onBackspace() {
         pendingAccidentalPunct = false
         val ic = currentInputConnection ?: return
+        // 교정 직후 백스페이스는 거부 신호입니다. 원문을 학습
+        // 금지 목록에 넣고, 삭제 자체는 평소대로 진행합니다.
+        if (composing.isEmpty() || composing == pendingUndoCorrected) {
+            val rejected = CorrectionGuard.onBackspace(isSensitiveField())
+            if (rejected != null) {
+                saveBlockedWords()
+                pendingUndoOriginal = null
+                pendingUndoCorrected = null
+            }
+        }
         // 전체 선택 등 선택 영역이 있으면 그 영역을 지웁니다.
         val selected = ic.getSelectedText(0)
         if (!selected.isNullOrEmpty()) {
@@ -1249,7 +1304,11 @@ class SimpleImeService : InputMethodService() {
         // 단독 자음(ㅇ 등)·단독 모음도 여기서 빈 문자열로 지워지고,
         // 누른 키 기록과 터치 좌표도 남은 조합 글자 기준으로 맞춥니다.
         resetPressHistory(
-            if (korean) HangulComposer.pressesFor(composing) else emptyList()
+            if (korean) {
+                HangulComposer.pressesFor(composing)
+            } else {
+                composing.map { it.toString() }
+            }
         )
         // 밑줄 조합 영역을 다시 지정한 뒤 지웁니다. 커서가 다른 곳에
         // 있어도 원래 커서 위치가 아니라 조합 중인 글자가 지워집니다.
@@ -1267,9 +1326,16 @@ class SimpleImeService : InputMethodService() {
                 composingEnd = -1
             }
         }
-        // 단독 낱자(ㅇ 등)까지 지워 조합이 비었으면 지난 글자의
-        // 추천 후보가 남지 않게 비웁니다.
-        if (composing.isEmpty()) clearSuggestions()
+        // 조합이 비었으면 지난 글자의 추천 후보를 비우고,
+        // 남아 있으면 줄어든 글자 기준으로 추천 줄을 다시
+        // 계산합니다. 예전에는 조합이 완전히 빌 때만 정리해
+        // 지운 글자의 후보가 추천 줄에 남았습니다.
+        if (composing.isEmpty()) {
+            clearSuggestions()
+        } else {
+            mainHandler.removeCallbacks(suggestionRefresh)
+            mainHandler.postDelayed(suggestionRefresh, 140)
+        }
     }
 
     // 단모음·단자음 오타와 쌍자음만 묻지 않고 고치고,
@@ -1428,13 +1494,17 @@ class SimpleImeService : InputMethodService() {
                         nextWords[word] ?: nextWords.entries
                             .firstOrNull { word.endsWith(it.key) }?.value
                     }
-                    next ?: emptyList()
+                    val undo = pendingUndoOriginal?.takeIf {
+                        System.currentTimeMillis() - pendingUndoAtMs <=
+                            CorrectionGuard.REJECT_WINDOW_MS
+                    }?.let { listOf("↺ $it") } ?: emptyList()
+                    (undo + (next ?: emptyList())).distinct().take(5)
                 }
             } else {
                 nextWordMode = false
                 val corrected = TypoCorrector.correctWithPresses(
                     composingSnapshot, pressesSnapshot,
-                    touches = touchesSnapshot
+                    touches = touchesSnapshot, korean = korean
                 )
                 candidates = (listOf(composingSnapshot, corrected) +
                     TypoCorrector.completions(composingSnapshot))
@@ -1461,7 +1531,42 @@ class SimpleImeService : InputMethodService() {
                         styleKey(this, candidate)
                         setOnClickListener {
                             vibrate()
-                            if (nextWordMode) {
+                            if (candidate.startsWith("↺ ")) {
+                                // 원문 되돌리기 + 학습 금지입니다.
+                                val original = candidate.drop(2)
+                                val correctedWord = pendingUndoCorrected
+                                CorrectionGuard.reject(
+                                    original, isSensitiveField()
+                                )
+                                saveBlockedWords()
+                                pendingUndoOriginal = null
+                                pendingUndoCorrected = null
+                                val conn = currentInputConnection
+                                if (conn != null && correctedWord != null) {
+                                    val withSpace = "$correctedWord "
+                                    val before = conn.getTextBeforeCursor(
+                                        withSpace.length, 0
+                                    )?.toString()
+                                    if (before == withSpace) {
+                                        conn.deleteSurroundingText(
+                                            withSpace.length, 0
+                                        )
+                                        conn.commitText("$original ", 1)
+                                    } else {
+                                        val beforeWord = conn
+                                            .getTextBeforeCursor(
+                                                correctedWord.length, 0
+                                            )?.toString()
+                                        if (beforeWord == correctedWord) {
+                                            conn.deleteSurroundingText(
+                                                correctedWord.length, 0
+                                            )
+                                            conn.commitText(original, 1)
+                                        }
+                                    }
+                                }
+                                refreshSuggestions()
+                            } else if (nextWordMode) {
                                 currentInputConnection
                                     ?.commitText(candidate + " ", 1)
                                 mainHandler.post {
@@ -1477,7 +1582,9 @@ class SimpleImeService : InputMethodService() {
                                 resetPressHistory(
                                     if (korean) {
                                         HangulComposer.pressesFor(composing)
-                                    } else emptyList()
+                                    } else {
+                                        composing.map { it.toString() }
+                                    }
                                 )
                                 currentInputConnection
                                     ?.setComposingText(composing, 1)
@@ -1496,12 +1603,12 @@ class SimpleImeService : InputMethodService() {
     private fun finishComposing() {
         val ic = currentInputConnection ?: return
         if (composing.isNotEmpty()) {
-            ic.commitText(
-                finalCorrection(
-                    composing, pressHistory, pressTouches.toList()
-                ),
-                1
+            val original = composing
+            val corrected = finalCorrection(
+                composing, pressHistory, pressTouches.toList()
             )
+            recordFinalCorrection(original, corrected)
+            ic.commitText(corrected, 1)
             composing = ""
         }
         composingStart = -1
@@ -1576,11 +1683,12 @@ class SimpleImeService : InputMethodService() {
             // AI가 같은 단어를 돌려주면 폴백이 실행되지 않아
             // 로컬 교정이 통째로 빠지기 때문입니다.
             val local = finalCorrection(word, presses, touches)
+            recordFinalCorrection(word, local)
             composingChosen = false
             prevComposingLength = 0
             ic.commitText("$local ", 1)
             mainHandler.post { refreshSuggestions() }
-            thread {
+            aiExecutor.execute {
                 try {
                 val corrected = AiCorrector.correct(local, endpoint, apiKey, model)
                     ?.takeIf {
@@ -1601,6 +1709,7 @@ class SimpleImeService : InputMethodService() {
                         if (beforeCursor == "$local ") {
                             conn.deleteSurroundingText(local.length + 1, 0)
                             conn.commitText("$corrected ", 1)
+                            recordFinalCorrection(word, corrected)
                             refreshSuggestions()
                         }
                     }
@@ -1610,11 +1719,48 @@ class SimpleImeService : InputMethodService() {
                 }
             }
         } else {
+            val chosen = composingChosen
             val committed = finalCorrection(word, presses, touches)
+            recordFinalCorrection(word, committed)
             composingChosen = false
             prevComposingLength = 0
             ic.commitText(committed + " ", 1)
             mainHandler.post { refreshSuggestions() }
+            // OOV 근사 검색은 확정 순간 메인 스레드를 막지 않고
+            // 백그라운드에서 돌립니다. 1·2위 마진이 충분하고
+            // 비용이 낮을 때만, 커서 앞이 아직 원문+공백일 때
+            // 교체합니다. 민감 입력창·숫자·직접 고른 후보는 제외.
+            if (!chosen && committed == word && korean &&
+                !isSensitiveField() && word.none { it.isDigit() }
+            ) {
+                try {
+                    aiExecutor.execute {
+                        val oov = TypoCorrector.oovAutoCorrection(
+                            word, presses, touches
+                        )
+                        if (oov != null && oov != word) {
+                            mainHandler.post {
+                                val conn = currentInputConnection
+                                    ?: return@post
+                                val beforeCursor = conn
+                                    .getTextBeforeCursor(
+                                        word.length + 1, 0
+                                    )?.toString()
+                                if (beforeCursor == "$word ") {
+                                    conn.deleteSurroundingText(
+                                        word.length + 1, 0
+                                    )
+                                    conn.commitText("$oov ", 1)
+                                    recordFinalCorrection(word, oov)
+                                    refreshSuggestions()
+                                }
+                            }
+                        }
+                    }
+                } catch (_: RejectedExecutionException) {
+                    // 서비스 종료 뒤 늦은 요청은 버립니다.
+                }
+            }
         }
     }
 
@@ -1639,7 +1785,7 @@ class SimpleImeService : InputMethodService() {
             endpoint.isNotBlank() && apiKey.isNotBlank() && model.isNotBlank() &&
             aiInFlight.compareAndSet(false, true)
         ) {
-            thread {
+            aiExecutor.execute {
                 try {
                 val corrected = AiCorrector.correct(before, endpoint, apiKey, model)
                     ?.takeIf {

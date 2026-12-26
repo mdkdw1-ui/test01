@@ -224,7 +224,13 @@ object KeyGeometry {
         val keys = if (korean) koreanKeys else englishKeys
         val entries = keys.entries.toList()
         return entries.withIndex()
-            .filter { (_, e) -> isJamoKey(e.key) }
+            .filter { (_, e) ->
+                if (korean) {
+                    isJamoKey(e.key)
+                } else {
+                    e.key.length == 1 && e.key[0] in 'a'..'z'
+                }
+            }
             .map { (index, e) ->
                 val d = pointDistance(e.value, x, y)
                 val center = kotlin.math.abs(e.value.centerX - x) +

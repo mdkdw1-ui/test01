@@ -179,12 +179,21 @@ private val koReplacements: List<Pair<String, String>> = listOf(
 "아무튼" to "아무튼", "아무튼" to "아무튼"
 )
 
+// koReplacements 선형 탐색을 Map 조회로 바꿉니다. 중복 키는
+// 기존 선형 탐색처럼 첫 번째 값을 씁니다.
+private val koReplacementMap: Map<String, String> by lazy {
+    val map = LinkedHashMap<String, String>()
+    for ((wrong, right) in koReplacements) {
+        if (wrong !in map) map[wrong] = right
+    }
+    map
+}
+
 fun correct(text: String, fuzzyEnglish: Boolean = true): String {
 if (text.isBlank()) return text
+if (CorrectionGuard.isBlocked(text)) return text
 
-for ((wrong, right) in koReplacements) {
-if (text == wrong) return right
-}
+koReplacementMap[text]?.let { return it }
 // 전체 교정처럼 많은 단어를 한꺼번에 바꿀 때는 작은 영어 사전에서
 // 가깝다는 이유만으로 단어를 바꾸지 않습니다(예: word -> work).
 if (!fuzzyEnglish) return text
@@ -615,6 +624,62 @@ private val wholeOnlyProtectedWords = setOf(
     "알려"
 )
 
+// 흔한 말이지만 사전(koDict)에 넣으면 자동 교정 후보가 돼
+// 제대로 친 말이 바뀌는 말입니다. 예: 멘트를 사전에 넣으면
+// ㅐ↔ㅔ 자동 교환이 맨트 -> 멘트로 묻지 않고 바꾸고,
+// 무료를 넣으면 무로 -> 무료, 무료인 -> 무료안(무료+안)으로
+// 바뀝니다. 바꿀은 바꿀건처럼 뒤에 건·게가 붙는 어간이라
+// 통째 사전 단어로는 버꿀건 -> 바꿀건 후보를 인정하지
+// 못합니다. 맨처음은 사전에 없어 맨처음 -> 만처음(만+처음)
+// 으로 바뀌었습니다.
+// 그래서 이 말들은 자동 후보로는 쓰지 않고, 추천 줄 후보
+// 인정과 원래 말 보호에만 씁니다. 맞춤법성 오타(맨트,
+// 버꿀건)는 추천 줄에서 골라야 바뀌고, 낱자가 섞인
+// 깨진 입력(무로ㅓ -> 무료)만 기존 낱자 경로로 자동
+// 교정합니다.
+private val suggestionOnlyWords = setOf(
+    "멘트", "무료", "바꿀", "맨처음"
+)
+
+// 추천 줄 후보·원래 말 보호용 인정입니다. 자동 교정 후보
+// 인정에는 쓰지 않습니다. 사전 말, 추천 전용 말, 그 뒤에
+// 조사·건·거야 같은 말이 붙은 형태, 사전 말 뒤에 건·거야가
+// 붙은 형태(있는건·있는거야)를 인정합니다. 나눠지는 말·
+// 조사 붙은 말까지 넓히면 가구가 -> 가고가, 고리가 ->
+// 다리가처럼 제대로 친 말에 엉뚱한 추천 후보가 생겨
+// 넓히지 않습니다(원래 말 보호는 기존 검사가 따로 합니다).
+// 검사는 단어 길이만큼의 나눠 보기라 추천 줄 계산에서
+// 부담이 없습니다.
+private fun isSuggestionRecognized(candidate: String): Boolean {
+    if (candidate in koDict || candidate in suggestionOnlyWords) {
+        return true
+    }
+    val suffixes = setOf(
+        "에서", "으로", "에게", "한테", "부터", "까지",
+        "처럼", "보다", "입니다", "거야", "게요",
+        "은", "는", "이", "가", "을", "를", "의",
+        "도", "에", "만", "로", "와", "과", "랑",
+        "인", "건", "게", "까", "수", "죠", "네", "군"
+    )
+    for (stem in suggestionOnlyWords) {
+        if (!candidate.startsWith(stem)) continue
+        val rest = candidate.substring(stem.length)
+        if (rest in suffixes || rest in koDict) return true
+    }
+    for (ending in listOf("거야", "건")) {
+        if (!candidate.endsWith(ending)) continue
+        val head = candidate.dropLast(ending.length)
+        if (head.length >= 2 &&
+            (head in koDict || head in exactProtectedWords ||
+                head in suggestionOnlyWords ||
+                isSegmentedDictWord(head))
+        ) {
+            return true
+        }
+    }
+    return false
+}
+
 private fun isWeird(text: String): Boolean {
     for (c in text) {
         if (c in 'ㄱ'..'ㅣ') return true // 조합 안 된 자모
@@ -741,7 +806,9 @@ fun completions(prefix: String): List<String> {
     // 제대로 친 한 글자가 바뀌는 일은 없습니다. 사전이
     // 수백 개라 배경 스레드 추천 계산에서 부담이 없습니다.
     if (prefix.isEmpty()) return emptyList()
-    return koDict.filter { it.startsWith(prefix) && it != prefix }
+    return (koDict + suggestionOnlyWords + OovDictionary.words +
+        userDictionary)
+        .filter { it.startsWith(prefix) && it != prefix }
         .sortedBy { it.length }.take(4)
 }
 
@@ -1015,11 +1082,40 @@ private fun backspaceVowelCorrection(
 private fun touchNeighborCorrection(
     word: String,
     presses: List<String>,
-    touches: List<Pair<Float, Float>?>?
+    touches: List<Pair<Float, Float>?>?,
+    korean: Boolean = true
 ): String {
     if (touches == null || touches.size != presses.size) return word
-    if (word.length < 2 || word.length > 12 || isWeird(word)) return word
+    if (word.length < 2 || word.length > 12) return word
     if (presses.size !in 2..24) return word
+    if (!korean) {
+        // 영문 모드: 터치가 경계에 가까운 자리를 이웃 영문 키로
+        // 바꿔 사전 단어가 하나로 좁혀질 때만 바꿉니다.
+        if (word.lowercase() in enDict) return word
+        val options = HashMap<Int, List<String>>()
+        for (i in presses.indices) {
+            val touch = touches[i] ?: continue
+            val near = KeyGeometry.touchNeighbors(
+                presses[i].lowercase(), touch.first, touch.second,
+                korean = false
+            ).filter { it.length == 1 && it[0] in 'a'..'z' }
+            if (near.isNotEmpty()) options[i] = near
+        }
+        val found = LinkedHashSet<String>()
+        for ((i, keys) in options) {
+            for (key in keys) {
+                val candidate = word.substring(0, i) + key +
+                    word.substring(i + 1)
+                if (candidate.lowercase() in enDict &&
+                    candidate != word
+                ) {
+                    found.add(candidate)
+                }
+            }
+        }
+        return if (found.size == 1) found.first() else word
+    }
+    if (isWeird(word)) return word
     if (presses.any {
             it.length != 1 || it[0].code !in 0x3131..0x3163
         }
@@ -1048,7 +1144,7 @@ private fun touchNeighborCorrection(
     for (i in presses.indices) {
         val touch = touches[i] ?: continue
         val near = KeyGeometry.touchNeighbors(
-            presses[i], touch.first, touch.second
+            presses[i], touch.first, touch.second, korean = korean
         )
         if (near.isNotEmpty()) options[i] = near
     }
@@ -1106,8 +1202,12 @@ private fun touchNeighborCorrection(
 fun correctTouchOnly(
     word: String,
     presses: List<String>,
-    touches: List<Pair<Float, Float>?>?
-): String = touchNeighborCorrection(word, presses, touches)
+    touches: List<Pair<Float, Float>?>?,
+    korean: Boolean = true
+): String {
+    if (CorrectionGuard.isBlocked(word)) return word
+    return touchNeighborCorrection(word, presses, touches, korean)
+}
 
 /**
  * 누른 키 기록을 근거로 오타를 고칩니다.
@@ -1125,8 +1225,29 @@ fun correctWithPresses(
     // 누른 키마다의 터치 좌표(KeyGeometry 8칸 좌표계)입니다.
     // pressHistory와 같은 길이이고, 좌표가 없는 자리는 null입니다.
     // null이면(좌표 없이 부른 기존 호출) 터치 기반 교정은 건너뜁니다.
-    touches: List<Pair<Float, Float>?>? = null
+    touches: List<Pair<Float, Float>?>? = null,
+    korean: Boolean = true
 ): String {
+    // 교정 직후 백스페이스·되돌리기로 거부한 단어는 다시
+    // 자동 교정하지 않습니다. 추천 줄에서도 원래 말만 둡니다.
+    if (CorrectionGuard.isBlocked(word)) return word
+    if (!korean) {
+        // 영문 모드에서는 한글 자모 규칙을 타지 않습니다.
+        // 추천 줄에서는 영타 변환 후보를 1순위로, 그다음
+        // 영문 맞춤법 후보를 보여줍니다. 자동 교체는 터치
+        // 경계 단서가 있을 때만 합니다.
+        if (!autoOnly) {
+            layoutSuggestion(word)?.let { return it }
+            val basic = correct(word)
+            if (basic != word) return basic
+        }
+        if (touches != null) {
+            return touchNeighborCorrection(
+                word, presses, touches, korean = false
+            )
+        }
+        return word
+    }
     // autoOnly(묻지 않고 고치는 경로)에서는 맞춤법 사전 교정을
     // 적용하지 않습니다. 맞춤법은 추천 줄에서 골라야 바뀝니다.
     // 예전에는 쌍자음 기록만 있어도 "때무네"가 "때문에"로
@@ -1144,8 +1265,17 @@ fun correctWithPresses(
             presses[presses.lastIndex] in laughter
         if (head || tail) return word
     }
+    // 자동 교정에서는 실제 터치 단서(키 경계에 걸친 탭)를
+    // 백스페이스 근처 모음 추정보다 먼저 봅니다. 손가락이
+    // 어디 닿았는지가 더 직접적인 증거이기 때문입니다.
+    if (autoOnly && touches != null) {
+        val touchFixed = touchNeighborCorrection(
+            word, presses, touches, korean = true
+        )
+        if (touchFixed != word) return touchFixed
+    }
     // 확정 순간에만, 백스페이스를 누르려다 근처 모음을
-    // 잘못 눌린 경우를 다른 교정보다 먼저 봅니다.
+    // 잘못 눌린 경우를 봅니다.
     // 예: 확이니 -> 확인 (기존 교정은 확인의로 바꿨습니다),
     // 서벼 -> 서버, 확이늬 -> 확인. 제대로 친 말은
     // backspaceVowelCorrection 안에서 보호합니다.
@@ -1153,14 +1283,9 @@ fun correctWithPresses(
         val backspaceVowel = backspaceVowelCorrection(word, presses)
         if (backspaceVowel != word) return backspaceVowel
     }
-    // 터치 지점이 키 경계에 가까운 자리는 이웃 키(자음·모음 모두)로
-    // 잘못 눌렀을 수 있습니다. 터치 좌표가 있을 때만 보는 새 경로라
-    // 좌표 없이 부르는 기존 호출·테스트의 동작은 바뀌지 않습니다.
-    if (touches != null) {
-        val touchFixed = touchNeighborCorrection(word, presses, touches)
-        if (touchFixed != word) return touchFixed
-    }
     if (!autoOnly) {
+        // 영타↔한타 변환 후보는 추천 줄 1순위입니다.
+        layoutSuggestion(word)?.let { return it }
         val basic = correct(word)
         if (basic != word) return basic
         // 추천 줄 후보입니다. ㅇ 받침이 빠진 말은 확정 때와
@@ -1169,6 +1294,13 @@ fun correctWithPresses(
         // 어간을 후보로만 보여줍니다(만들리 -> 만들).
         // 원래 말이 추천 줄 첫 후보로 함께 나오므로, 제대로
         // 친 활용형이면 그대로 고르면 됩니다.
+        // 낱자가 섞인 말은 키 하나를 빼거나 옆 키로 바꿔
+        // 추천 전용 말이 되면 그 후보를 먼저 보여줍니다.
+        // 예: 무로ㅓ -> 무료 (백스페이스 근처 모음 후보로는
+        // 물서가 나왔습니다)
+        val straySuggestion =
+            suggestionStrayCorrection(word, presses)
+        if (straySuggestion != word) return straySuggestion
         // 백스페이스 근처 모음이 더 눌린 후보도 추천 줄에
         // 보여줍니다. 예: 확이니 -> 확인
         val backspaceVowel = backspaceVowelCorrection(word, presses)
@@ -1195,6 +1327,23 @@ fun correctWithPresses(
             word, presses
         )
         if (suggestion != word) return suggestion
+        // 첫 음절에서 옆 키를 두 번 잘못 누른 후보도 추천
+        // 줄에만 보여줍니다. 예: 앇는거야 -> 있는거야
+        val firstSyllable =
+            suggestionFirstSyllableTwoAdjacentCorrection(
+                word, presses
+            )
+        if (firstSyllable != word) return firstSyllable
+        // 터치 단서는 추천 줄에서는 기존 후보를 가리지 않게
+        // 뒤에서 봅니다. (자동 교정에서는 먼저 봅니다)
+        if (touches != null) {
+            val touchFixed = touchNeighborCorrection(
+                word, presses, touches, korean = true
+            )
+            if (touchFixed != word) return touchFixed
+        }
+        // OOV 근사 검색 후보도 추천 줄에만 보여줍니다.
+        oovSuggestion(word, presses, touches)?.let { return it }
         riStem(word)?.let { return it }
     } else if (isWeird(word)) {
         // 확정 순간에만, 낱자 하나가 두 말 사이에 낀 경우를
@@ -1214,8 +1363,8 @@ fun correctWithPresses(
         // 예: 벼루ㅗ -> 별로, 엊ㄱ나 -> 없나, 마치머ㅛ -> 마침표
         // 자모가 없는 맞춤법 오타(때무네 등)는 여기에 걸리지 않아
         // 추천 줄에서 골라야만 바뀝니다.
-        for ((wrong, right) in koReplacements) {
-            if (word == wrong && !isWeird(right)) return right
+        koReplacementMap[word]?.let { right ->
+            if (!isWeird(right)) return right
         }
         // 확정 순간에만, 맨 앞 낱자 자음이 앞 음절 받침으로
         // 남고 그 앞 음절이 통째로 빠진 경우를 봅니다.
@@ -1289,7 +1438,9 @@ fun correctWithPresses(
                 if (!final && i == presses.lastIndex) continue
                 val removed = presses.toMutableList().apply { removeAt(i) }
                 val candidate = composePresses(removed)
-                if (candidate != word && candidate in koDict &&
+                if (candidate != word &&
+                    (candidate in koDict ||
+                        candidate in suggestionOnlyWords) &&
                     !isWeird(candidate)
                 ) {
                     return candidate
@@ -1306,7 +1457,9 @@ fun correctWithPresses(
                     val swapped = presses.toMutableList()
                     swapped[i] = key
                     val candidate = composePresses(swapped)
-                    if (candidate != word && candidate in koDict &&
+                    if (candidate != word &&
+                        (candidate in koDict ||
+                            candidate in suggestionOnlyWords) &&
                         !isWeird(candidate)
                     ) {
                         return candidate
@@ -1321,8 +1474,8 @@ fun correctWithPresses(
     // 실수·필수·선수처럼 수가 명사의 일부인 말은 목록에
     // 없어 건드리지 않습니다.
     if (autoOnly && final) {
-        for ((wrong, right) in koReplacements) {
-            if (word == wrong && right.endsWith(" 수")) return right
+        koReplacementMap[word]?.let { right ->
+            if (right.endsWith(" 수")) return right
         }
     }
     // 확정 순간에만, 조사 앞에 여분 음절이 하나 낀 경우를
@@ -1390,7 +1543,7 @@ fun correctWithPresses(
         isSegmentedDictWord(word) || isParticleSegmentedWord(word) ||
         isOneSyllableParticleForm(word) ||
         isNeunjiDeunjiForm(word) || isRiEndingForm(word) ||
-        isEndingForm(word)
+        isEndingForm(word) || isSuggestionRecognized(word)
     ) {
         return word
     }
@@ -2310,29 +2463,33 @@ private fun displacedNeunCorrection(
  * 맞춤법성 한 키 교환 후보를 추천 줄에만 보여줍니다.
  * 예: 면서점 -> 면세점 (서의 ㅓ 대신 ㅔ를 눌러야
  * 했습니다. 두 키가 붙어 있지 않아 옆 키 오타로
- * 보고 자동 교체하지는 않습니다)
+ * 보고 자동 교체하지는 않습니다), 버꿀건 -> 바꿀건
+ * (ㅓ 대신 옆 키 ㅏ), 맨트 -> 멘트 (ㅐ 대신 옆 키 ㅔ)
  *
  * 세 글자 이상에서, 첫 키가 아닌 키 하나를 다른 키로
- * 바꾼 후보가 사전에 통째로 있고 하나로 좁혀질 때만
- * 후보로 돌려줍니다. 원래 말이 사전 말·나눠지는 말·
- * 조사 붙은 말이면 제대로 친 말로 보고 후보를 만들지
- * 않습니다. 자동 경로에서는 쓰지 않습니다. 검사는
- * 키 수의 스물두 배 남짓 사전 조회이고 추천 줄
- * 계산은 백그라운드에서 돌아 키 반응을 늦추지
- * 않습니다.
+ * 바꾼 후보가 인정되는 말(isSuggestionRecognized: 사전
+ * 말, 추천 전용 말, 그 뒤에 건·조사가 붙은 형태)이고
+ * 하나로 좁혀질 때만 후보로 돌려줍니다. 두 글자 말은
+ * 맥락 없이 고치지 않는 기존 경계를 지켜, 후보가 추천
+ * 전용 말 통째일 때만 보여줍니다(맨트 -> 멘트). 수장 ->
+ * 수정처럼 사전 말 후보는 두 글자에서 만들지 않습니다.
+ * 원래 말이 인정되는 말이면 제대로 친 말로 보고 후보를
+ * 만들지 않습니다. 자동 경로에서는 쓰지 않습니다.
+ * 검사는 키 수의 스물두 배 남짓 조회이고 추천 줄 계산은
+ * 백그라운드에서 돌아 키 반응을 늦추지 않습니다.
  */
 private fun suggestionOnePressSubstitutionCorrection(
     word: String,
     presses: List<String>
 ): String {
-    if (word.length < 3 || isWeird(word)) return word
+    if (word.length < 2 || isWeird(word)) return word
     if (word in koDict || word in exactProtectedWords ||
         word in wholeOnlyProtectedWords ||
         isSegmentedDictWord(word) ||
         isParticleSegmentedWord(word) ||
         isOneSyllableParticleForm(word) ||
         isNeunjiDeunjiForm(word) || isRiEndingForm(word) ||
-        isEndingForm(word)
+        isEndingForm(word) || isSuggestionRecognized(word)
     ) {
         return word
     }
@@ -2349,12 +2506,153 @@ private fun suggestionOnePressSubstitutionCorrection(
             val candidatePresses = presses.toMutableList()
             candidatePresses[i] = key
             val candidate = composePresses(candidatePresses)
+            val recognized = if (word.length == 2) {
+                candidate in suggestionOnlyWords
+            } else {
+                isSuggestionRecognized(candidate)
+            }
             if (candidate != word &&
                 candidate.length == word.length &&
-                !isWeird(candidate) && candidate in koDict
+                !isWeird(candidate) && recognized
             ) {
                 found.add(candidate)
                 if (found.size > 1) return word
+            }
+        }
+    }
+    return if (found.size == 1) found.first() else word
+}
+
+/**
+ * 낱자가 섞인 말에서 키 하나를 빼거나 옆 키로 바꿔
+ * 추천 전용 말이 되는 후보를 추천 줄에만 보여줍니다.
+ * 예: 무로ㅓ -> 무료 (ㅛ를 치려다 ㅗ 다음에 ㅓ가
+ * 눌렸습니다), 무료ㅓ -> 무료
+ *
+ * 확정 순간 자동 교정도 같은 후보를 인정하지만, 입력
+ * 중 추천 줄에서는 백스페이스 근처 모음 후보(물서)보다
+ * 먼저 보여주려고 따로 봅니다. 후보가 하나로 좁혀질
+ * 때만 돌려줍니다. 검사는 키 수의 여덟 배 남짓 조회라
+ * 추천 줄 계산에서 부담이 없습니다.
+ */
+private fun suggestionStrayCorrection(
+    word: String,
+    presses: List<String>
+): String {
+    if (!isWeird(word) || presses.size !in 2..24) return word
+    val found = mutableSetOf<String>()
+    for (i in presses.indices) {
+        val removed = presses.toMutableList().apply { removeAt(i) }
+        val candidate = composePresses(removed)
+        if (candidate != word &&
+            candidate in suggestionOnlyWords &&
+            !isWeird(candidate)
+        ) {
+            found.add(candidate)
+            if (found.size > 1) return word
+        }
+    }
+    for (i in presses.indices) {
+        val pos = keyPositions[presses[i]] ?: continue
+        for ((key, other) in keyPositions) {
+            if (key == presses[i]) continue
+            if (kotlin.math.abs(pos.first - other.first) > 1 ||
+                kotlin.math.abs(pos.second - other.second) > 1.5
+            ) continue
+            val swapped = presses.toMutableList()
+            swapped[i] = key
+            val candidate = composePresses(swapped)
+            if (candidate != word &&
+                candidate in suggestionOnlyWords &&
+                !isWeird(candidate)
+            ) {
+                found.add(candidate)
+                if (found.size > 1) return word
+            }
+        }
+    }
+    return if (found.size == 1) found.first() else word
+}
+
+/**
+ * 첫 음절에서 옆 키를 두 번 잘못 누른 후보를 추천
+ * 줄에만 보여줍니다. 예: 앇는거야 -> 있는거야
+ * (ㅣ 대신 옆 키 ㅏ, 받침 ㅅㅅ의 첫 ㅅ 대신 옆 키 ㄱ)
+ *
+ * 세 글자 이상에서, 첫 음절 키 기록 안에서 두 키를
+ * 각각 붙은 키로 바꾼 후보가 인정되는 말이고 하나로
+ * 좁혀질 때만 후보로 돌려줍니다. ㅅㅅ처럼 같은 자음을
+ * 두 번 누른 기록은 다시 합치면 이ㅆ처럼 낱자가 남아,
+ * 후보를 낱자 다시 합치기(normalizeJamo)로 음절로
+ * 되돌려 봅니다. 원래 말이 인정되는 말이면 후보를
+ * 만들지 않습니다. 자동 경로에서는 쓰지 않습니다.
+ * 첫 음절 키는 최대 네 개라 검사는 수백 번 남짓 조회로
+ * 끝나고 추천 줄 계산은 백그라운드에서 돕니다.
+ */
+private fun suggestionFirstSyllableTwoAdjacentCorrection(
+    word: String,
+    presses: List<String>
+): String {
+    if (word.length < 3 || isWeird(word)) return word
+    if (word in koDict || word in exactProtectedWords ||
+        word in wholeOnlyProtectedWords ||
+        isSegmentedDictWord(word) ||
+        isParticleSegmentedWord(word) ||
+        isOneSyllableParticleForm(word) ||
+        isNeunjiDeunjiForm(word) || isRiEndingForm(word) ||
+        isEndingForm(word) || isSuggestionRecognized(word)
+    ) {
+        return word
+    }
+    if (presses.size !in 2..24 || presses.any {
+            it.length != 1 || it[0] !in 'ㄱ'..'ㅣ'
+        }
+    ) {
+        return word
+    }
+    val first = HangulComposer.decompose(word[0]) ?: return word
+    val doubleVowels = setOf(
+        "ㅑ", "ㅒ", "ㅕ", "ㅖ", "ㅛ", "ㅠ",
+        "ㅘ", "ㅙ", "ㅚ", "ㅝ", "ㅞ", "ㅟ", "ㅢ"
+    )
+    val doubleJong = setOf(
+        "ㄲ", "ㅆ", "ㄳ", "ㄵ", "ㄶ", "ㄺ", "ㄻ",
+        "ㄼ", "ㄽ", "ㄾ", "ㄿ", "ㅀ", "ㅄ"
+    )
+    var firstCount = 1 +
+        (if (first.second in doubleVowels) 2 else 1)
+    if (first.third.isNotEmpty()) {
+        firstCount += if (first.third in doubleJong) 2 else 1
+    }
+    if (firstCount > presses.size) return word
+    fun adjacentKeys(key: String): List<String> {
+        val pos = keyPositions[key] ?: return emptyList()
+        return keyPositions.filter { (other, otherPos) ->
+            other != key &&
+                kotlin.math.abs(pos.first - otherPos.first) <= 1 &&
+                kotlin.math.abs(pos.second - otherPos.second) <= 1.0
+        }.keys.toList()
+    }
+    val found = mutableSetOf<String>()
+    for (i in 0 until firstCount) {
+        for (j in i + 1 until firstCount) {
+            for (keyI in adjacentKeys(presses[i])) {
+                for (keyJ in adjacentKeys(presses[j])) {
+                    val candidatePresses = presses.toMutableList()
+                    candidatePresses[i] = keyI
+                    candidatePresses[j] = keyJ
+                    val candidate = normalizeJamo(
+                        composePresses(candidatePresses)
+                    )
+                    if (candidate != word &&
+                        candidate.length == word.length &&
+                        !isWeird(candidate) &&
+                        isSuggestionRecognized(candidate)
+                    ) {
+                        found.add(candidate)
+                        if (found.size > 1) return word
+                    }
+                }
             }
         }
     }
@@ -4088,6 +4386,231 @@ private fun generalFinalCorrection(
         frontier = next
     }
     return word
+}
+
+
+/**
+ * 사용자 추가 사전(경량 오버레이)입니다. InputGuard 검증을
+ * 통과한 단어만 얹고, OOV 근사 검색·완성 후보·원래 말 보호에
+ * 씁니다. 차단(학습 금지) 단어는 여기서도 제외합니다.
+ */
+@Volatile
+private var userDictionary: Set<String> = emptySet()
+
+fun loadUserDictionary(rawText: String?): Int {
+    val result = InputGuard.parseDictionaryImport(rawText)
+    userDictionary = result.words
+        .filter { word ->
+            word.none { it.isDigit() } &&
+                !CorrectionGuard.isBlocked(word)
+        }
+        .toSet()
+    return userDictionary.size
+}
+
+fun userDictionarySize(): Int = userDictionary.size
+
+/**
+ * 영타↔한타 변환 추천 후보입니다. 자동 교체는 하지 않습니다.
+ * 원문이 영문 사전에 없고 변환 결과가 사전에 정확히 있을 때만
+ * 추천 줄 1순위로 보여줍니다. git·build·api 같은 기술 용어는
+ * 변환 결과가 사전에 없거나 영문 사전에 있어 건드리지 않습니다.
+ */
+fun layoutSuggestion(word: String): String? {
+    if (CorrectionGuard.isBlocked(word)) return null
+    if (word.length < 2 || word.any { it.isDigit() }) return null
+    if (LayoutConverter.isEnglishOnly(word)) {
+        if (word.lowercase() in enDict) return null
+        val converted = LayoutConverter.englishToKorean(word)
+        if (converted == word || isWeird(converted)) return null
+        return if (isRecognizedWord(converted) ||
+            converted in OovDictionary.words
+        ) {
+            converted
+        } else {
+            null
+        }
+    }
+    if (LayoutConverter.isKoreanOnly(word) && isWeird(word)) {
+        // 낱자가 깨진 한글 입력만 영타로 봅니다. 제대로 친
+        // 한글 단어를 영문으로 바꾸라고 권하지 않습니다.
+        val converted = LayoutConverter.koreanToEnglish(word)
+        return if (converted.lowercase() in enDict) converted else null
+    }
+    return null
+}
+
+/** 제대로 친 말로 인정하는지 봅니다. (OOV 판별 앞단) */
+private fun isRecognizedWord(word: String): Boolean =
+    word in koDict || word in userDictionary ||
+        word in exactProtectedWords ||
+        word in wholeOnlyProtectedWords ||
+        word in suggestionOnlyWords ||
+        isSegmentedDictWord(word) || isParticleSegmentedWord(word) ||
+        isOneSyllableParticleForm(word) || isNeunjiDeunjiForm(word) ||
+        isRiEndingForm(word) || isEndingForm(word)
+
+data class OovCandidate(val word: String, val cost: Double)
+
+/**
+ * OOV 근사 검색입니다. 확정·추천 시점에 원래 말이 사전·보호·
+ * 조사·어미 형태 어디에도 걸리지 않는 미등록어(OOV)일 때만
+ * 자모 시퀀스 근사 검색을 돌립니다.
+ *
+ * 비용 함수에 터치 좌표계를 통합했습니다.
+ * - 이웃 키(경계 0.35칸 안쪽 후보와 같은 좌표계) 치환: 낮은 비용
+ * - 백스페이스/스페이스 인접 모음 삽입·삭제: 중간 이하 비용
+ * - 인접 두 키 전치: 중간 비용
+ * - 키 중앙 탭으로 보이는 치환·일반 삽입삭제: 높은 비용
+ * 후보 사전은 koDict + 추천 전용 + 확장 목록(약 1,000단어)입니다.
+ * 2~3만 단어 Trie는 신뢰할 수 있는 목록 소스가 없어 만들지
+ * 않았고, 자모 길이·첫 자모로 미리 걸러 빔처럼 상위 후보만
+ * 남기는 방식으로 같은 자리에서 동작하게 했습니다.
+ * 마감(기본 35ms)을 넘기면 그때까지 찾은 후보만 씁니다.
+ */
+fun oovCandidates(
+    word: String,
+    touches: List<Pair<Float, Float>?>? = null,
+    deadlineMs: Long = System.currentTimeMillis() + 35
+): List<OovCandidate> {
+    if (word.length < 2 || word.length > 12) return emptyList()
+    if (word.any { it.isDigit() }) return emptyList()
+    if (CorrectionGuard.isBlocked(word)) return emptyList()
+    if (isRecognizedWord(word)) return emptyList()
+    val target = jamoSequence(word)
+    if (target.length < 3) return emptyList()
+    val nearBackspace = KeyGeometry.nearBackspaceVowels()
+    val nearSpace = KeyGeometry.nearSpaceVowels()
+    // 터치 경계 단서가 있으면 이웃 키 치환 비용을 더 낮춥니다.
+    val hasTouchEvidence = touches?.any { it != null } == true
+    val neighborCost = if (hasTouchEvidence) 0.3 else 0.45
+    val best = ArrayList<OovCandidate>()
+    var checked = 0
+    val dictionary = koDict + suggestionOnlyWords +
+        OovDictionary.words + userDictionary
+    for (candidate in dictionary) {
+        if (candidate == word) continue
+        if (kotlin.math.abs(candidate.length - word.length) > 2) continue
+        if (++checked % 128 == 0 &&
+            System.currentTimeMillis() > deadlineMs
+        ) {
+            break
+        }
+        val candJamo = jamoSequence(candidate)
+        if (kotlin.math.abs(candJamo.length - target.length) > 2) continue
+        // 첫 자모가 같거나 이웃 키일 때만 봅니다. (빔 가지치기)
+        val firstA = target[0].toString()
+        val firstB = candJamo[0].toString()
+        if (firstA != firstB &&
+            firstB !in KeyGeometry.neighbors(firstA, maxDistance = 1f)
+        ) {
+            continue
+        }
+        val cost = weightedJamoDistance(
+            target, candJamo, neighborCost, nearBackspace, nearSpace
+        )
+        if (cost <= 1.6) {
+            best.add(OovCandidate(candidate, cost))
+            best.sortBy { it.cost }
+            while (best.size > 5) best.removeAt(best.lastIndex)
+        }
+    }
+    return best.sortedBy { it.cost }
+}
+
+/** 가중 자모 편집 거리입니다. 전치(인접 두 키 바꿈)도 봅니다. */
+private fun weightedJamoDistance(
+    a: String,
+    b: String,
+    neighborCost: Double,
+    nearBackspace: Set<String>,
+    nearSpace: Set<String>
+): Double {
+    fun insertCost(ch: Char): Double = when (ch.toString()) {
+        in nearBackspace, in nearSpace -> 0.5
+        else -> 0.9
+    }
+    fun substituteCost(x: Char, y: Char): Double {
+        if (x == y) return 0.0
+        val xs = x.toString()
+        val ys = y.toString()
+        // ㅔ↔ㅣ, ㅡ↔ㅜ, ㅐ↔ㅔ, ㅏ↔ㅣ 한 쌍은 기존 예외와 같게
+        // 낮은 비용으로 봅니다.
+        val vowelPairs = setOf(
+            "ㅔ" to "ㅣ", "ㅣ" to "ㅔ", "ㅡ" to "ㅜ", "ㅜ" to "ㅡ",
+            "ㅐ" to "ㅔ", "ㅔ" to "ㅐ", "ㅏ" to "ㅣ", "ㅣ" to "ㅏ"
+        )
+        if ((xs to ys) in vowelPairs) return 0.4
+        return if (ys in KeyGeometry.neighbors(xs, maxDistance = 1f)) {
+            neighborCost
+        } else {
+            1.0
+        }
+    }
+    val n = a.length
+    val m = b.length
+    var prevPrev = DoubleArray(m + 1)
+    var prev = DoubleArray(m + 1)
+    var cur = DoubleArray(m + 1)
+    for (j in 0..m) prev[j] = (0 until j).sumOf { insertCost(b[it]) }
+    for (i in 1..n) {
+        cur[0] = (0 until i).sumOf { insertCost(a[it]) }
+        for (j in 1..m) {
+            var bestCost = minOf(
+                prev[j] + insertCost(a[i - 1]),
+                cur[j - 1] + insertCost(b[j - 1]),
+                prev[j - 1] + substituteCost(a[i - 1], b[j - 1])
+            )
+            if (i > 1 && j > 1 &&
+                a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1]
+            ) {
+                bestCost = minOf(bestCost, prevPrev[j - 2] + 0.6)
+            }
+            cur[j] = bestCost
+        }
+        val tmp = prevPrev
+        prevPrev = prev
+        prev = cur
+        cur = tmp
+    }
+    return prev[m]
+}
+
+/**
+ * OOV 추천 후보입니다. 애매하면 추천 줄에만 보여줍니다.
+ * 비용이 너무 크면 후보를 내지 않습니다.
+ */
+fun oovSuggestion(
+    word: String,
+    presses: List<String> = emptyList(),
+    touches: List<Pair<Float, Float>?>? = null
+): String? {
+    val candidates = oovCandidates(word, touches)
+    val first = candidates.firstOrNull() ?: return null
+    return if (first.cost <= 1.1) first.word else null
+}
+
+/**
+ * OOV 자동 교체 후보입니다. 백그라운드에서 돌리고, 커서 앞이
+ * 아직 원문+공백일 때만 교체하는 가드와 함께 씁니다.
+ * 1위 비용이 낮고 2위와 마진이 충분하며, 낱자가 섞였거나
+ * 터치 단서가 있을 때만 자동 교체합니다. 맞춤법성 오타는
+ * 여기서 자동 교체하지 않고 추천 줄로만 보냅니다.
+ */
+fun oovAutoCorrection(
+    word: String,
+    presses: List<String> = emptyList(),
+    touches: List<Pair<Float, Float>?>? = null
+): String? {
+    val candidates = oovCandidates(word, touches)
+    val first = candidates.firstOrNull() ?: return null
+    val secondCost = candidates.getOrNull(1)?.cost ?: Double.MAX_VALUE
+    val hasEvidence = isWeird(word) ||
+        touches?.any { it != null } == true
+    if (!hasEvidence) return null
+    if (first.cost > 0.5) return null
+    if (secondCost - first.cost < 0.35) return null
+    return first.word
 }
 
 }

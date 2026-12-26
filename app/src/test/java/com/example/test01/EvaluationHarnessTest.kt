@@ -1,0 +1,280 @@
+package com.example.test01
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * 평가 하네스입니다. 개별 사례 나열과 별도로, 실제 대화 오타
+ * Gold Set과 합성 시프트 회귀 테스트로 지표(FPR/Recall)를
+ * 고정합니다. 정상어 오교정률(FPR)이 최우선이라 0을 요구합니다.
+ */
+class EvaluationHarnessTest {
+
+    private fun auto(word: String, presses: List<String>): String =
+        TypoCorrector.correctWithPresses(
+            word, presses, autoOnly = true, final = true
+        )
+
+    private fun suggest(word: String, presses: List<String>): String =
+        TypoCorrector.correctWithPresses(
+            word, presses, autoOnly = false, final = true
+        )
+
+    private fun presses(word: String): List<String> =
+        HangulComposer.pressesFor(word)
+
+    // 실제 대화에서 나온 오타 쌍입니다. (자동 교정 대상)
+    private val goldAuto = listOf(
+        Triple("무로ㅓ", listOf("ㅁ", "ㅜ", "ㄹ", "ㅗ", "ㅓ"), "무료"),
+        Triple("확이니", presses("확이니"), "확인"),
+        Triple("서벼", presses("서벼"), "서버"),
+        Triple("하꾜", presses("하꾜"), "학교"),
+        Triple("한ㅂㄴ", listOf("ㅎ", "ㅏ", "ㄴ", "ㅂ", "ㄴ"), "한번"),
+        Triple("자도으로", presses("자도으로"), "자동으로"),
+        Triple("건련", presses("건련"), "관련"),
+        Triple("여행으누", presses("여행으누"), "여행은"),
+        Triple("수장되며누", presses("수장되며누"), "수정되면"),
+        Triple("ㅊㅇ전", listOf("ㅊ", "ㅇ", "ㅈ", "ㅓ", "ㄴ"), "충전")
+    )
+
+    // 맞춤법성 오타는 추천 줄에서만 바뀝니다.
+    private val goldSuggestion = listOf(
+        Triple(
+            "맨트", listOf("ㅁ", "ㅐ", "ㄴ", "ㅌ", "ㅡ"), "멘트"
+        ),
+        Triple(
+            "버꿀건",
+            listOf("ㅂ", "ㅓ", "ㄱ", "ㄱ", "ㅜ", "ㄹ", "ㄱ", "ㅓ", "ㄴ"),
+            "바꿀건"
+        ),
+        Triple(
+            "앇는거야",
+            listOf(
+                "ㅇ", "ㅏ", "ㄱ", "ㅅ", "ㄴ", "ㅡ", "ㄴ",
+                "ㄱ", "ㅓ", "ㅇ", "ㅏ", "ㅏ"
+            ),
+            "있는거야"
+        ),
+        Triple("면서점", presses("면서점"), "면세점")
+    )
+
+    // 절대 건드리면 안 되는 정상어입니다.
+    private val protectedWords = listOf(
+        "확인", "수정", "키보드", "학교", "여행", "자동", "충전",
+        "서버", "정보", "추천", "멘트", "무료", "있는거야",
+        "오타나면", "조합해서", "만들고", "확인하지", "맨처음",
+        "없는거야", "무료입니다"
+    )
+
+    @Test
+    fun goldSetRecallAndProtectedFpr() {
+        var autoHits = 0
+        for ((typo, pressList, expected) in goldAuto) {
+            if (auto(typo, pressList) == expected) autoHits++
+        }
+        var suggestionHits = 0
+        for ((typo, pressList, expected) in goldSuggestion) {
+            if (suggest(typo, pressList) == expected) suggestionHits++
+            // 맞춤법성 오타는 자동으로 바뀌면 안 됩니다.
+            assertEquals(typo, auto(typo, pressList))
+        }
+        val recall = (autoHits + suggestionHits).toDouble() /
+            (goldAuto.size + goldSuggestion.size)
+        assertTrue("Gold Recall=$recall", recall >= 0.85)
+
+        var falsePositives = 0
+        for (word in protectedWords) {
+            if (auto(word, presses(word)) != word) falsePositives++
+        }
+        val fpr = falsePositives.toDouble() / protectedWords.size
+        assertEquals("FPR=$fpr", 0.0, fpr, 0.0)
+    }
+
+    @Test
+    fun syntheticShiftRegression() {
+        val baseWords = listOf(
+            "확인", "수정", "키보드", "학교", "여행",
+            "자동", "충전", "서버", "정보", "추천"
+        )
+        var total = 0
+        var recovered = 0
+        fun compose(pressList: List<String>): String {
+            var result = ""
+            for (press in pressList) {
+                result = HangulComposer.append(result, press)
+            }
+            return result
+        }
+        fun check(original: String, mutatedPresses: List<String>) {
+            val mutated = compose(mutatedPresses)
+            if (mutated == original || mutated.isEmpty()) return
+            total++
+            val fixed = auto(mutated, mutatedPresses)
+            val suggested = suggest(mutated, mutatedPresses)
+            if (fixed == original || suggested == original) recovered++
+        }
+        for (word in baseWords) {
+            val base = presses(word)
+            if (base.size < 3) continue
+            // ① 인접 키 치환
+            val neighbor = KeyGeometry.neighbors(base[1])
+                .firstOrNull()
+            if (neighbor != null) {
+                check(
+                    word,
+                    base.toMutableList().apply { this[1] = neighbor }
+                )
+            }
+            // ② 자모 누락
+            check(word, base.toMutableList().apply { removeAt(1) })
+            // ③ 자모 중복 삽입
+            check(
+                word,
+                base.toMutableList().apply { add(2, base[1]) }
+            )
+            // ④ 인접 두 키 전치
+            check(
+                word,
+                base.toMutableList().apply {
+                    val tmp = this[1]
+                    this[1] = this[2]
+                    this[2] = tmp
+                }
+            )
+            // ⑤ 백스페이스 인접 모음 추가
+            check(word, base + "ㅣ")
+            // ⑥ 영타↔한타 왕복
+            assertEquals(
+                word,
+                LayoutConverter.englishToKorean(
+                    LayoutConverter.koreanToEnglish(word)
+                )
+            )
+        }
+        assertTrue("synthetic total=$total", total >= 30)
+        val recall = recovered.toDouble() / total
+        assertTrue(
+            "synthetic Recall=$recall ($recovered/$total)",
+            recall >= 0.15
+        )
+    }
+
+    @Test
+    fun layoutConverterAndSuggestion() {
+        assertEquals("안녕", LayoutConverter.englishToKorean("dkssud"))
+        assertEquals("한글", LayoutConverter.englishToKorean("gksrmf"))
+        assertEquals("빠", LayoutConverter.englishToKorean("Qk"))
+        assertEquals("과", LayoutConverter.englishToKorean("rhk"))
+        assertEquals("gksrmf", LayoutConverter.koreanToEnglish("한글"))
+        assertEquals("rhk", LayoutConverter.koreanToEnglish("과"))
+        assertEquals("rkqt", LayoutConverter.koreanToEnglish("값"))
+        assertEquals("Qk", LayoutConverter.koreanToEnglish("빠"))
+        assertEquals("dml", LayoutConverter.koreanToEnglish("의"))
+
+        // 변환 결과가 사전에 있을 때만 추천합니다.
+        assertEquals("안녕", TypoCorrector.layoutSuggestion("dkssud"))
+        assertEquals("한글", TypoCorrector.layoutSuggestion("gksrmf"))
+        // 기술 용어는 건드리지 않습니다.
+        assertNull(TypoCorrector.layoutSuggestion("build"))
+        assertNull(TypoCorrector.layoutSuggestion("git"))
+        assertNull(TypoCorrector.layoutSuggestion("api"))
+        // 낱자가 깨진 한글 입력은 영타로 봅니다.
+        assertEquals(
+            "hello", TypoCorrector.layoutSuggestion("ㅗ디ㅣㅣㅐ")
+        )
+        // 제대로 친 한글은 영문으로 권하지 않습니다.
+        assertNull(TypoCorrector.layoutSuggestion("확인"))
+    }
+
+    @Test
+    fun oovApproximateSearch() {
+        // 제대로 친 말은 OOV 검색 자체를 돌리지 않습니다.
+        assertTrue(TypoCorrector.oovCandidates("확인").isEmpty())
+        assertTrue(TypoCorrector.oovCandidates("학교").isEmpty())
+        // 이웃 키 치환은 낮은 비용으로 1위가 됩니다.
+        val candidates = TypoCorrector.oovCandidates("안뇽")
+        assertTrue(candidates.isNotEmpty())
+        assertEquals("안녕", candidates.first().word)
+        assertEquals("안녕", TypoCorrector.oovSuggestion("안뇽"))
+        // 터치 단서 + 마진이 충분하면 자동 교체 후보입니다.
+        assertEquals(
+            "수정",
+            TypoCorrector.oovAutoCorrection(
+                "수벙",
+                touches = listOf(0.5f to 1.5f)
+            )
+        )
+        // 단서가 없으면 맞춤법성 오타를 자동 교체하지 않습니다.
+        assertNull(TypoCorrector.oovAutoCorrection("안뇽"))
+    }
+
+    @Test
+    fun correctionGuardBlocksRejectedWord() {
+        CorrectionGuard.reset()
+        try {
+            CorrectionGuard.recordCorrection(
+                "거부단어", "교정단어", sensitive = false, nowMs = 1_000L
+            )
+            assertEquals(
+                "거부단어",
+                CorrectionGuard.onBackspace(
+                    sensitive = false, nowMs = 2_000L
+                )
+            )
+            assertTrue(CorrectionGuard.isBlocked("거부단어"))
+            // 차단된 단어는 자동 교정·추천 모두 원래 말 그대로입니다.
+            assertEquals(
+                "거부단어",
+                auto("거부단어", presses("거부단어"))
+            )
+            // 민감 입력창·숫자 섞인 단어는 기록하지 않습니다.
+            CorrectionGuard.recordCorrection(
+                "민감단어", "교정단어", sensitive = true, nowMs = 3_000L
+            )
+            assertNull(
+                CorrectionGuard.onBackspace(
+                    sensitive = false, nowMs = 3_500L
+                )
+            )
+            CorrectionGuard.recordCorrection(
+                "숫자123", "교정단어", sensitive = false, nowMs = 4_000L
+            )
+            assertNull(
+                CorrectionGuard.onBackspace(
+                    sensitive = false, nowMs = 4_500L
+                )
+            )
+            // 시간이 지나면 거부 신호로 보지 않습니다.
+            CorrectionGuard.recordCorrection(
+                "늦은단어", "교정단어", sensitive = false, nowMs = 5_000L
+            )
+            assertNull(
+                CorrectionGuard.onBackspace(
+                    sensitive = false,
+                    nowMs = 5_000L + CorrectionGuard.REJECT_WINDOW_MS + 1
+                )
+            )
+        } finally {
+            CorrectionGuard.reset()
+        }
+    }
+
+    @Test
+    fun userDictionaryImportConnectsToOov() {
+        try {
+            val count = TypoCorrector.loadUserDictionary(
+                "사용자단어\n잘못된 단어\n사용자단어\n"
+            )
+            assertEquals(1, count)
+            assertEquals(1, TypoCorrector.userDictionarySize())
+            // 사용자 사전 단어는 제대로 친 말로 보호됩니다.
+            assertTrue(
+                TypoCorrector.oovCandidates("사용자단어").isEmpty()
+            )
+        } finally {
+            TypoCorrector.loadUserDictionary(null)
+        }
+    }
+}
