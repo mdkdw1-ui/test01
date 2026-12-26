@@ -2058,7 +2058,10 @@ class SimpleImeService : InputMethodService() {
             ) {
                 return
             }
-            // 제어문자·보이지 않는 방향 문자를 지우고 길이를 제한합니다.
+            // 제어문자·보이지 않는 방향 문자만 지우고 글자 수는 자르지
+            // 않습니다. v2.19~v2.22는 여기서 2,000자로 잘라 기록에 넣고
+            // 그 잘린 글로 붙여넣어 "복사가 다 안 되는" 버그가 있었습니다.
+            // 상한(MAX_CLIP_TEXT)을 넘는 클립은 자르지 않고 기록에만 넣지 않습니다.
             val text = InputGuard.sanitizeClipText(
                 clip.getItemAt(0).coerceToText(this)?.toString()
             ) ?: return
@@ -2066,6 +2069,10 @@ class SimpleImeService : InputMethodService() {
             // 않게 합니다. 새로 복사하면 리스너가 이 표시를 풉니다.
             if (text == suppressedClipText) return
             val history = clipboardHistory()
+            // 이미 맨 위에 있는 내용이면 다시 쓰지 않습니다.
+            // (패널을 열 때마다 불러오는 rememberClipboard가 저장소를
+            // 불필요하게 다시 쓰지 않게 합니다.)
+            if (history.firstOrNull() == text) return
             history.removeAll { it == text }
             history.add(0, text)
             saveClipboardHistory(history)
@@ -2104,17 +2111,21 @@ class SimpleImeService : InputMethodService() {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
             setOnClickListener {
                 // 지금 클립보드에 있는 내용이 화면을 다시 만들 때
-                // 기록으로 되살아나지 않게 표시해 둡니다.
-                suppressedClipText = try {
-                    val clipboard = getSystemService(
-                        Context.CLIPBOARD_SERVICE
-                    ) as ClipboardManager
-                    clipboard.primaryClip?.takeIf { it.itemCount > 0 }
-                        ?.getItemAt(0)?.coerceToText(this@SimpleImeService)
-                        ?.toString()
-                } catch (_: Exception) {
-                    null
-                }
+                // 기록으로 되살아나지 않게 표시해 둡니다. rememberClipboard와
+                // 같은 정리(제어문자 제거)를 거친 값으로 비교해야 원문에
+                // 줄바꿈·공백이 섞여 있어도 확실히 막힙니다.
+                suppressedClipText = InputGuard.sanitizeClipText(
+                    try {
+                        val clipboard = getSystemService(
+                            Context.CLIPBOARD_SERVICE
+                        ) as ClipboardManager
+                        clipboard.primaryClip?.takeIf { it.itemCount > 0 }
+                            ?.getItemAt(0)?.coerceToText(this@SimpleImeService)
+                            ?.toString()
+                    } catch (_: Exception) {
+                        null
+                    }
+                )
                 saveClipboardHistory(emptyList())
                 setInputView(onCreateInputView())
             }
@@ -2136,8 +2147,9 @@ class SimpleImeService : InputMethodService() {
         } else {
             history.forEach { item ->
                 listLayout.addView(Button(this).apply {
-                    text = (if (item in pinned) "📌 " else "") +
-                        item.replace("\n", " ").take(80)
+                    // 버튼에는 미리보기(앞 80글자 + 길면 전체 글자 수)만 보이고,
+                    // 누르면 item 원문 전체를 붙여넣습니다.
+                    text = ClipboardText.label(item, item in pinned)
                     isAllCaps = false
                     gravity = Gravity.START or Gravity.CENTER_VERTICAL
                     setPadding(dp(12), 0, dp(12), 0)
@@ -2157,7 +2169,7 @@ class SimpleImeService : InputMethodService() {
                     }
                     setOnClickListener {
                         vibrate()
-                        currentInputConnection?.commitText(item, 1)
+                        commitClipText(item)
                         // 붙여넣으면 키보드로 돌아옵니다.
                         clipboardMode = false
                         setInputView(onCreateInputView())
@@ -2186,5 +2198,17 @@ class SimpleImeService : InputMethodService() {
             addView(listLayout)
         })
         return root
+    }
+
+    /**
+     * 클립보드 항목 원문 전체를 입력창에 붙여넣습니다. 아주 긴 글은
+     * Binder 트랜잭션 한도에 걸리지 않게 조각내어 보내고(ClipboardText),
+     * 이모지처럼 두 글자(서로게이트 쌍)로 된 문자는 경계에서 쪼개지 않습니다.
+     */
+    private fun commitClipText(text: String) {
+        val ic = currentInputConnection ?: return
+        for (chunk in ClipboardText.chunksForCommit(text)) {
+            ic.commitText(chunk, 1)
+        }
     }
 }

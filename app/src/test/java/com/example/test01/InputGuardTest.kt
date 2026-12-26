@@ -80,11 +80,12 @@ class InputGuardTest {
 
     @Test
     fun clipEntriesDropOversizedAndCleanControlCharacters() {
-        val longItem = "가".repeat(InputGuard.MAX_CLIP_TEXT + 1)
-        val okItem = "나".repeat(InputGuard.MAX_CLIP_TEXT)
+        val longItem = "가".repeat(11)
+        val okItem = "나".repeat(10)
+        // 상한을 넘는 항목은 중간에서 자르지 않고 통째로 버림
         assertEquals(
             listOf(okItem),
-            InputGuard.sanitizeClipEntries("[\"$longItem\",\"$okItem\"]")
+            InputGuard.sanitizeClipEntries("[\"$longItem\",\"$okItem\"]", maxTextLength = 10)
         )
         assertEquals(
             listOf("가나다\n라"),
@@ -95,9 +96,98 @@ class InputGuardTest {
             emptyList<String>(),
             InputGuard.sanitizeClipEntries("[\"가\\u0000나\"]")
         )
+        // ZWJ(U+200D)는 이모지 조합에 필요하므로 남김
+        val family = "👨‍👩‍👧‍👦"
+        assertTrue(family.contains('\u200D'))
+        assertEquals(
+            listOf(family),
+            InputGuard.sanitizeClipEntries("[\"$family\"]")
+        )
         // 개수 제한
         val many = (1..25).joinToString(",", "[", "]") { "\"항목$it\"" }
         assertEquals(20, InputGuard.sanitizeClipEntries(many).size)
+    }
+
+    @Test
+    fun clipTextPreservesLongTextWithoutTruncation() {
+        // v2.19~v2.22 버그: 클립보드 글이 2,000자에서 잘렸습니다.
+        val longText = buildString {
+            for (i in 1..4000) append("줄$i ")
+        }
+        assertTrue(longText.length > 2000)
+        val sanitized = InputGuard.sanitizeClipText(longText)
+        assertEquals(longText, sanitized)
+        assertEquals(longText.length, sanitized!!.length)
+    }
+
+    @Test
+    fun clipTextRejectsOverLimitInsteadOfTruncating() {
+        assertNull(InputGuard.sanitizeClipText("가".repeat(11), maxLength = 10))
+        assertEquals("가".repeat(10), InputGuard.sanitizeClipText("가".repeat(10), maxLength = 10))
+        assertNull(InputGuard.sanitizeClipText(" \n\t "))
+        assertNull(InputGuard.sanitizeClipText(null))
+    }
+
+    @Test
+    fun clipTextKeepsWhitespaceNewlinesAndEmojiZwj() {
+        val text = "  들여쓰기\n\t탭\t\"따옴표\" \\ 백슬래시\n👨‍👩‍👧‍👦 👩‍💻 🏳️‍🌈 🇰🇷\n끝\n"
+        assertEquals(text, InputGuard.sanitizeClipText(text))
+        // CRLF는 LF로 맞춥니다.
+        assertEquals("가\n나", InputGuard.sanitizeClipText("가\r\n나"))
+    }
+
+    @Test
+    fun clipHistoryKeepsLongEntriesBeyondOld64KbLimit() {
+        // 2,000자 초과 항목 20개(JSON 64KB 초과)가 그대로 왕복해야 합니다.
+        val entries = (1..20).map { i -> "항목$i " + "가".repeat(5000) + " 끝" }
+        val encoded = InputGuard.encodeClipEntries(entries)
+        assertTrue(encoded.length > 64 * 1024)
+        assertEquals(entries, InputGuard.sanitizeClipEntries(encoded))
+    }
+
+    @Test
+    fun clipEntriesRoundTripLargeMultilineEmojiText() {
+        val large = (1..300).joinToString("\n") {
+            "줄 $it: \"따옴표\" \\ 👨‍👩‍👧‍👦 " + "나".repeat(30)
+        }
+        val list = listOf(large, "둘째\t탭")
+        assertTrue(large.length > 10_000)
+        val encoded = InputGuard.encodeClipEntries(list)
+        assertEquals(list, InputGuard.sanitizeClipEntries(encoded))
+    }
+
+    @Test
+    fun clipEntriesSkipOversizedInsteadOfTruncating() {
+        val tooLong = "가".repeat(11)
+        val ok = "나".repeat(10)
+        val encoded = InputGuard.encodeClipEntries(listOf(tooLong, ok), maxTextLength = 10)
+        assertEquals(listOf(ok), InputGuard.sanitizeClipEntries(encoded, maxTextLength = 10))
+        assertEquals(
+            listOf(ok),
+            InputGuard.sanitizeClipEntries("[\"$tooLong\",\"$ok\"]", maxTextLength = 10)
+        )
+    }
+
+    @Test
+    fun clipEntriesRespectTotalBudgetByDroppingOldestWholeEntries() {
+        val a = "가".repeat(40)
+        val b = "나".repeat(40)
+        val c = "다".repeat(40)
+        val encoded = InputGuard.encodeClipEntries(
+            listOf(a, b, c),
+            maxTextLength = 100,
+            maxTotalChars = 100
+        )
+        assertEquals(
+            listOf(a, b),
+            InputGuard.sanitizeClipEntries(
+                encoded, maxTextLength = 100, maxTotalChars = 100
+            )
+        )
+        // 남은 항목은 중간에서 잘리지 않은 원문 그대로입니다.
+        assertTrue(encoded.contains(a))
+        assertTrue(encoded.contains(b))
+        assertFalse(encoded.contains(c))
     }
 
     @Test

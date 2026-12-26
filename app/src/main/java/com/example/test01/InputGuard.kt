@@ -18,8 +18,25 @@ object InputGuard {
 
     const val MAX_CLIP_ENTRIES = 20
     const val MAX_PINNED_ENTRIES = 50
-    const val MAX_CLIP_TEXT = 2000
-    const val MAX_CLIP_RAW = 64 * 1024
+
+    // v2.23: 클립보드 한 항목의 최대 길이(UTF-16 글자 수)입니다.
+    // v2.19~v2.22는 2,000자에서 잘라 저장·붙여넣었는데, 길게 복사한 글을
+    // 키보드 클립보드 패널에서 붙여넣으면 2,000자에서 끊기고 원래
+    // 시스템 클립보드까지 잘린 글로 덮어썼습니다. 이제는 절대 자르지
+    // 않고, 이 상한을 넘는 항목은 기록에 넣지 않습니다. 50만 자면
+    // Android 클립보드(Binder 1MB 한도, UTF-16 2바이트)가 담을 수 있는
+    // 양에 가깝습니다.
+    const val MAX_CLIP_TEXT = 500_000
+
+    // 기록 전체에 보관하는 최대 글자 수입니다. 새 항목부터 채우고, 넘치면
+    // 오래된 항목을 통째로 비웁니다. 항목을 중간에서 자르지는 않습니다.
+    const val MAX_CLIP_TOTAL_CHARS = 1_000_000
+
+    // 손상된 저장값 방어용 상한입니다. 정상 기록(전체 글자 수 상한이 모두
+    // \uXXXX 로 이스케이프돼 글자당 최대 6자가 되어도)을 넉넉히 담도록
+    // 정합니다. v2.19~v2.22의 64KB 상한은 2,000자 항목 20개만으로도
+    // 쉽게 넘어서 기록 전체가 통째로 날아갔습니다.
+    const val MAX_CLIP_RAW = MAX_CLIP_TOTAL_CHARS * 6 + 64 * 1024
 
     const val MAX_ENDPOINT = 512
     const val MAX_MODEL = 128
@@ -68,9 +85,27 @@ object InputGuard {
     }
 
     /**
+     * 클립보드 글에서 지울 문자인지 봅니다. 줄바꿈·탭과 이모지 조합에 쓰는
+     * ZWJ(U+200D)·ZWNJ(U+200C)는 남기고, 나머지 제어문자와 보이지 않는
+     * 방향 문자만 지웁니다. (ZWJ를 지우면 👨‍👩‍👧‍👦 같은 이모지가 낱개로
+     * 찢어집니다.)
+     */
+    private fun isClipDisallowedChar(c: Char): Boolean {
+        if (c == '\n' || c == '\t') return false
+        if (c == '\u200C' || c == '\u200D') return false
+        val code = c.code
+        return code < 0x20 || code == 0x7F || code in 0x80..0x9F ||
+            c == '\u200B' || c == '\uFEFF' ||
+            c in '\u202A'..'\u202E' || c in '\u2066'..'\u2069'
+    }
+
+    /**
      * 클립보드 글 하나를 다듬습니다. NUL이 있으면 손상된 데이터로 보고
-     * null을 돌려줍니다. 줄바꿈·탭은 남기고 나머지 제어문자와 보이지
-     * 않는 방향 문자는 지웁니다. maxLength를 넘으면 앞부분만 씁니다.
+     * null을 돌려줍니다. 줄바꿈·탭·앞뒤 공백·이모지(ZWJ 포함)는 그대로
+     * 두고, \r만 지워 줄바꿈을 LF로 맞추며, 나머지 제어문자와 보이지
+     * 않는 방향 문자만 지웁니다.
+     * maxLength를 넘으면 앞부분만 남기지 않고 null을 돌려줍니다.
+     * (중간에서 자르면 붙여넣은 글이 조용히 잘립니다.)
      */
     fun sanitizeClipText(raw: String?, maxLength: Int = MAX_CLIP_TEXT): String? {
         if (raw == null) return null
@@ -78,57 +113,69 @@ object InputGuard {
         val cleaned = buildString(raw.length) {
             for (c in raw) {
                 if (c == '\r') continue
-                if (!isDisallowedChar(c)) append(c)
+                if (!isClipDisallowedChar(c)) append(c)
             }
-        }.trim()
-        if (cleaned.isEmpty()) return null
-        return if (cleaned.length <= maxLength) {
-            cleaned
-        } else {
-            cleaned.substring(0, maxLength)
         }
+        if (cleaned.isBlank()) return null
+        if (cleaned.length > maxLength) return null
+        return cleaned
     }
 
     /**
      * clip_prefs에 저장된 JSON 문자열 배열을 읽습니다.
-     * - 원본이 너무 크거나 배열 구조가 깨져 있으면 빈 목록
-     * - 문자열이 아닌 원소와 빈 문자열, 너무 긴 항목은 조용히 버림
-     * - 중복은 한 번만, 개수는 maxEntries까지
+     * - 원본이 손상 한도(MAX_CLIP_RAW)를 넘거나 배열 구조가 깨져 있으면 빈 목록
+     * - 문자열이 아닌 원소와 빈 문자열, 상한을 넘는 항목은 조용히 버림
+     *   (상한을 넘는 항목도 중간에서 자르지 않고 통째로 버림)
+     * - 중복은 한 번만, 개수는 maxEntries까지, 전체 글자 수는 maxTotalChars까지
+     *   (넘치면 그 자리에서 멈추므로 encodeClipEntries와 같은 목록이 됩니다)
      */
     fun sanitizeClipEntries(
         raw: String?,
         maxEntries: Int = MAX_CLIP_ENTRIES,
-        maxTextLength: Int = MAX_CLIP_TEXT
+        maxTextLength: Int = MAX_CLIP_TEXT,
+        maxTotalChars: Int = MAX_CLIP_TOTAL_CHARS
     ): List<String> {
         if (raw == null) return emptyList()
         if (raw.length > MAX_CLIP_RAW) return emptyList()
         val parsed = parseJsonStringArray(raw) ?: return emptyList()
         val out = LinkedHashSet<String>()
+        var total = 0
         for (item in parsed) {
+            if (out.size >= maxEntries) break
             if (item.length > maxTextLength) continue
             val text = sanitizeClipText(item, maxTextLength) ?: continue
+            if (text in out) continue
+            if (total + text.length > maxTotalChars) break
             out.add(text)
-            if (out.size >= maxEntries) break
+            total += text.length
         }
         return out.toList()
     }
 
-    /** 클립보드 목록을 안전한 JSON 문자열 배열로 만듭니다. */
+    /**
+     * 클립보드 목록을 안전한 JSON 문자열 배열로 만듭니다.
+     * 항목을 중간에서 자르는 일은 없습니다. 상한을 넘는 항목은 건너뛰고,
+     * 전체 글자 수 예산을 넘으면 그 뒤의 오래된 항목을 통째로 뺍니다.
+     */
     fun encodeClipEntries(
         list: List<String>,
         maxEntries: Int = MAX_CLIP_ENTRIES,
-        maxTextLength: Int = MAX_CLIP_TEXT
+        maxTextLength: Int = MAX_CLIP_TEXT,
+        maxTotalChars: Int = MAX_CLIP_TOTAL_CHARS
     ): String {
         val sb = StringBuilder("[")
         val seen = HashSet<String>()
         var count = 0
+        var total = 0
         for (item in list) {
             if (count >= maxEntries) break
             if (item.length > maxTextLength) continue
             val text = sanitizeClipText(item, maxTextLength) ?: continue
             if (!seen.add(text)) continue
+            if (total + text.length > maxTotalChars) break
             if (count > 0) sb.append(',')
             appendJsonString(sb, text)
+            total += text.length
             count++
         }
         sb.append(']')
@@ -144,7 +191,12 @@ object InputGuard {
                 '\n' -> sb.append("\\n")
                 '\t' -> sb.append("\\t")
                 else -> {
-                    if (c.code < 0x20 || c == '\u2028' || c == '\u2029') {
+                    // 서로게이트(이모지의 반쪽)도 \uXXXX로 적습니다. XML 저장소에
+                    // 짝 없는 서로게이트가 그대로 들어가면 저장 중에 '?'로 바뀔 수
+                    // 있는데, \uXXXX는 읽을 때 그대로 되살아납니다.
+                    if (c.code < 0x20 || c == '\u2028' || c == '\u2029' ||
+                        c.code in 0xD800..0xDFFF
+                    ) {
                         sb.append("\\u")
                         sb.append(c.code.toString(16).padStart(4, '0'))
                     } else {
