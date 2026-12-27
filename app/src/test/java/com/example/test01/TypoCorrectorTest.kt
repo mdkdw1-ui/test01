@@ -4258,4 +4258,168 @@ class TypoCorrectorTest {
         assertTrue(TypoCorrector.completions("무").contains("무료"))
     }
 
+    @Test
+    fun conversationTypos222() {
+        // 2026-12-27 대화 오타와 이전에 다음 빌드 대상으로
+        // 기록된 산청하자·아려주고입니다. 낱자 섞임·옆 키·
+        // 키 하나 더 눌림·받침 빠짐이라 자동 교정하고,
+        // 제대로 친 말은 그대로 둡니다. 신청하자·점을은
+        // 2.21에서 신청여자·저마을로 바뀌던 말입니다.
+        assertEquals(
+            "이거",
+            TypoCorrector.correctWithPresses(
+                "이거ㅜ", listOf("ㅇ", "ㅣ", "ㄱ", "ㅓ", "ㅜ"), autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "적용하는것이",
+            TypoCorrector.correctWithPresses(
+                "적용하느느것이", listOf("ㅈ", "ㅓ", "ㄱ", "ㅇ", "ㅗ", "ㅗ", "ㅇ", "ㅎ", "ㅏ", "ㄴ", "ㅡ", "ㄴ", "ㅡ", "ㄱ", "ㅓ", "ㅅ", "ㅇ", "ㅣ"), autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "점을",
+            TypoCorrector.correctWithPresses(
+                "점으르", listOf("ㅈ", "ㅓ", "ㅁ", "ㅇ", "ㅡ", "ㄹ", "ㅡ"), autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "어떻게 적용하면",
+            TypoCorrector.correctWithPresses(
+                "어떻게ㅡ적용하먼", listOf("ㅇ", "ㅓ", "ㄷ", "ㄷ", "ㅓ", "ㅎ", "ㄱ", "ㅔ", "ㅡ", "ㅈ", "ㅓ", "ㄱ", "ㅇ", "ㅗ", "ㅗ", "ㅇ", "ㅎ", "ㅏ", "ㅁ", "ㅓ", "ㄴ"), autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "신청하자",
+            TypoCorrector.correctWithPresses(
+                "산청하자", listOf("ㅅ", "ㅏ", "ㄴ", "ㅊ", "ㅓ", "ㅇ", "ㅎ", "ㅏ", "ㅈ", "ㅏ"), autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "알려주고",
+            TypoCorrector.correctWithPresses(
+                "아려주고", listOf("ㅇ", "ㅏ", "ㄹ", "ㅓ", "ㅓ", "ㅈ", "ㅜ", "ㄱ", "ㅗ"), autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "이거",
+            TypoCorrector.correctWithPresses(
+                "이거ㅜ", listOf("ㅇ", "ㅣ", "ㄱ", "ㅓ", "ㅜ"), autoOnly = false, final = true
+            )
+        )
+        assertEquals(
+            "어떻게 적용하면",
+            TypoCorrector.correctWithPresses(
+                "어떻게ㅡ적용하먼", listOf("ㅇ", "ㅓ", "ㄷ", "ㄷ", "ㅓ", "ㅎ", "ㄱ", "ㅔ", "ㅡ", "ㅈ", "ㅓ", "ㄱ", "ㅇ", "ㅗ", "ㅗ", "ㅇ", "ㅎ", "ㅏ", "ㅁ", "ㅓ", "ㄴ"), autoOnly = false, final = true
+            )
+        )
+        assertEquals(
+            "점을",
+            TypoCorrector.correctWithPresses(
+                "점으르", listOf("ㅈ", "ㅓ", "ㅁ", "ㅇ", "ㅡ", "ㄹ", "ㅡ"), autoOnly = false, final = true
+            )
+        )
+        assertEquals(
+            "오타",
+            TypoCorrector.correctWithPresses(
+                "오타", listOf("ㅇ", "ㅗ", "ㅌ", "ㅏ"), autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "없나",
+            TypoCorrector.correctWithPresses(
+                "없나", listOf("ㅇ", "ㅓ", "ㅂ", "ㅅ", "ㄴ", "ㅏ"), autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "적용하는",
+            TypoCorrector.correctWithPresses(
+                "적용하는", listOf("ㅈ", "ㅓ", "ㄱ", "ㅇ", "ㅗ", "ㅗ", "ㅇ", "ㅎ", "ㅏ", "ㄴ", "ㅡ", "ㄴ"), autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "어떻게",
+            TypoCorrector.correctWithPresses(
+                "어떻게", listOf("ㅇ", "ㅓ", "ㄷ", "ㄷ", "ㅓ", "ㅎ", "ㄱ", "ㅔ"), autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "이거",
+            TypoCorrector.correctWithPresses(
+                "이거", listOf("ㅇ", "ㅣ", "ㄱ", "ㅓ"), autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "점을",
+            TypoCorrector.correctWithPresses(
+                "점을", listOf("ㅈ", "ㅓ", "ㅁ", "ㅇ", "ㅡ", "ㄹ"), autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "신청하자",
+            TypoCorrector.correctWithPresses(
+                "신청하자", listOf("ㅅ", "ㅣ", "ㄴ", "ㅊ", "ㅓ", "ㅇ", "ㅎ", "ㅏ", "ㅈ", "ㅏ"), autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "알려주고",
+            TypoCorrector.correctWithPresses(
+                "알려주고", listOf("ㅇ", "ㅏ", "ㄹ", "ㄹ", "ㅓ", "ㅓ", "ㅈ", "ㅜ", "ㄱ", "ㅗ"), autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "키보드에",
+            TypoCorrector.correctWithPresses(
+                "키보드에", listOf("ㅋ", "ㅣ", "ㅂ", "ㅗ", "ㄷ", "ㅡ", "ㅇ", "ㅔ"), autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "생각해보고",
+            TypoCorrector.correctWithPresses(
+                "생각해보고", listOf("ㅅ", "ㅐ", "ㅇ", "ㄱ", "ㅏ", "ㄱ", "ㅎ", "ㅐ", "ㅂ", "ㅗ", "ㄱ", "ㅗ"), autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "얘기해줘",
+            TypoCorrector.correctWithPresses(
+                "얘기해줘", listOf("ㅇ", "ㅐ", "ㅐ", "ㄱ", "ㅣ", "ㅎ", "ㅐ", "ㅈ", "ㅜ", "ㅓ"), autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "어떤",
+            TypoCorrector.correctWithPresses(
+                "어떤", listOf("ㅇ", "ㅓ", "ㄷ", "ㄷ", "ㅓ", "ㄴ"), autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "좋아진다",
+            TypoCorrector.correctWithPresses(
+                "좋아진다", listOf("ㅈ", "ㅗ", "ㅎ", "ㅇ", "ㅏ", "ㅈ", "ㅣ", "ㄴ", "ㄷ", "ㅏ"), autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "확인하자",
+            TypoCorrector.correctWithPresses(
+                "확인하자", listOf("ㅎ", "ㅗ", "ㅏ", "ㄱ", "ㅇ", "ㅣ", "ㄴ", "ㅎ", "ㅏ", "ㅈ", "ㅏ"), autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "이거도",
+            TypoCorrector.correctWithPresses(
+                "이거도", listOf("ㅇ", "ㅣ", "ㄱ", "ㅓ", "ㄷ", "ㅗ"), autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "저거는",
+            TypoCorrector.correctWithPresses(
+                "저거는", listOf("ㅈ", "ㅓ", "ㄱ", "ㅓ", "ㄴ", "ㅡ", "ㄴ"), autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "적용하는것이",
+            TypoCorrector.correctWithPresses(
+                "적용하는것이", listOf("ㅈ", "ㅓ", "ㄱ", "ㅇ", "ㅗ", "ㅗ", "ㅇ", "ㅎ", "ㅏ", "ㄴ", "ㅡ", "ㄴ", "ㄱ", "ㅓ", "ㅅ", "ㅇ", "ㅣ"), autoOnly = true, final = true
+            )
+        )
+    }
 }

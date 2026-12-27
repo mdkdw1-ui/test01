@@ -552,7 +552,17 @@ private val koDict: Set<String> by lazy {
         "잊다", "맑다", "학과", "학기", "국기", "각국", "식구", "식구들",
         "식기", "목격", "직급", "먹고", "먹게", "죽고", "죽게", "작가",
         "작고", "맞지", "찾지", "늦지", "낮지", "젖지", "잊지",
-        "있었다", "없었다"
+        "있었다", "없었다",
+        // 2026-12-27 대화 오타(점으르·이거ㅜ)의 목표 말과
+        // 제대로 친 말 보호용입니다. 점이 사전에 없어
+        // 점을 -> 저마을처럼 제대로 친 말이 바뀌었고,
+        // 어떤도 흔한 관형사인데 사전에 없어 어디던으로
+        // 바뀌어 함께 넣습니다. 점은 한 글자 명사라
+        // 점을·점이처럼 조사 붙은 형태를 나눠 볼 수 있게
+        // 넣습니다. 이거·저거는 사전 부품으로 넣으면
+        // 이거루다 -> 이거듣다처럼 제대로 친 말이 바뀌어
+        // wholeOnlyProtectedWords에 둡니다.
+        "점", "어떤"
         // 정도는 사전 부품으로 넣으면 들릴정도 ->
         // 들리정도가 돼 exactProtectedWords에 둡니다.
     ))
@@ -621,7 +631,15 @@ private val wholeOnlyProtectedWords = setOf(
     // 인정하면 즐겨입니다 -> 알려입니다처럼 제대로
     // 친 말이 후보로 바뀌어, 통째로만 보호하고
     // 알려줘는 어미 형태 보호의 어간으로만 씁니다.
-    "알려"
+    "알려",
+    // 이거·저거는 그거와 짝인 대명사입니다. 사전 부품으로
+    // 넣으면 이거루다 -> 이거듣다처럼
+    // 제대로 친 말이 바뀌어 통째로만 보호합니다. 끝 낱자를
+    // 떼어 낸 이거ㅜ -> 이거 인정에는 이 목록을 씁니다.
+    "이거", "저거",
+    // 즐겨줘는 줄여줘와 짝인 활용형입니다. 통째로 보호하지
+    // 않으면 즐겨줘가·즐겨줘로가 즐겨주고로 바뀝니다.
+    "즐겨줘"
 )
 
 // 흔한 말이지만 사전(koDict)에 넣으면 자동 교정 후보가 돼
@@ -1301,6 +1319,27 @@ fun correctWithPresses(
         val straySuggestion =
             suggestionStrayCorrection(word, presses)
         if (straySuggestion != word) return straySuggestion
+        // 확정 순간 자동 교정과 같은 낱자 띄어쓰기·끝 낱자
+        // 떼어 내기 후보를 추천 줄에도 먼저 보여줍니다.
+        // 예: 어떻게ㅡ적용하먼 -> 어떻게 적용하면,
+        // 이거ㅜ -> 이거. 먼저 보지 않으면 뒤쪽 후보 계산이
+        // 어떻겧적용하먼·익수 같은 엉뚱한 후보를 냅니다.
+        if (final && isWeird(word)) {
+            val split = strayJamoSplitCorrection(word)
+            if (split != word) return split
+            val trimmed = trailingJamoTrimmed(normalizeJamo(word))
+            if (trimmed != null &&
+                (trimmed in koDict ||
+                    trimmed in exactProtectedWords ||
+                    trimmed in wholeOnlyProtectedWords ||
+                    isSegmentedDictWord(trimmed) ||
+                    isParticleSegmentedWord(trimmed) ||
+                    isOneSyllableParticleForm(trimmed) ||
+                    isEndingForm(trimmed))
+            ) {
+                return trimmed
+            }
+        }
         // 백스페이스 근처 모음이 더 눌린 후보도 추천 줄에
         // 보여줍니다. 예: 확이니 -> 확인
         val backspaceVowel = backspaceVowelCorrection(word, presses)
@@ -1543,7 +1582,8 @@ fun correctWithPresses(
         isSegmentedDictWord(word) || isParticleSegmentedWord(word) ||
         isOneSyllableParticleForm(word) ||
         isNeunjiDeunjiForm(word) || isRiEndingForm(word) ||
-        isEndingForm(word) || isSuggestionRecognized(word)
+        isEndingForm(word) || isSuggestionRecognized(word) ||
+        isWholeOnlyParticleForm(word)
     ) {
         return word
     }
@@ -1686,7 +1726,8 @@ fun correctWithPresses(
                 candidate in exactProtectedWords ||
                 candidate in wholeOnlyProtectedWords ||
                 isSegmentedDictWord(candidate) ||
-                isParticleSegmentedWord(candidate)
+                isParticleSegmentedWord(candidate) ||
+                isCompoundEndingCandidate(candidate)
             ) {
                 return candidate
             }
@@ -1742,7 +1783,8 @@ fun correctWithPresses(
                                     candidate in exactProtectedWords ||
                                     candidate in wholeOnlyProtectedWords ||
                                     isSegmentedDictWord(candidate) ||
-                                    isParticleSegmentedWord(candidate))
+                                    isParticleSegmentedWord(candidate) ||
+                                    isCompoundEndingCandidate(candidate))
                             ) {
                                 twoSwapFound.add(candidate)
                             }
@@ -3420,7 +3462,9 @@ private fun missingIeungBatchimCorrection(
         if (candidate != word && candidate.length == word.length &&
             !isWeird(candidate) &&
             (isStronglyRecognized(candidate) ||
-                hasCorrectParticleForm(candidate))
+                hasCorrectParticleForm(candidate) ||
+                isCompoundEndingCandidate(candidate) ||
+                isOneSyllableParticleForm(candidate))
         ) {
             found.add(candidate)
             if (found.size > 1) return word
@@ -3518,8 +3562,67 @@ private val verbEndings = listOf(
     // 생기게·줄게처럼 어간 뒤에 -게가 붙은 형태도 제대로
     // 친 말로 봅니다. 어간이 사전 말일 때만이라 아무 말이나
     // 이 형태로 인정되지는 않습니다.
-    "게"
+    "게",
+    // 신청하자·알려주고·적용하는것이처럼 사전 어간 뒤에
+    // -하자·-주고·-하는것이 꼴이 붙은 형태도 제대로 친
+    // 말로 봅니다. 이 꼴이 없어 신청하자 -> 신청여자,
+    // 확인하자 -> 확인여자처럼 제대로 친 말이 바뀌었고,
+    // 산청하자·아려주고·적용하느느것이 후보를 인정할
+    // 기준도 없었습니다. 어간이 사전 말일 때만입니다.
+    "하자", "주고", "주자",
+    "하는것이", "하는것도", "하는것을", "하는것은",
+    "하는것만", "하는것", "하는거야", "하는건",
+    "한것이", "한것도", "한것을", "한것은",
+    "할것이", "할것도", "할것을", "할것은"
 )
+
+/**
+ * 교정 후보로 인정하는 복합 어미 형태인지 봅니다.
+ * 예: 신청+하자, 알려+주고, 적용+하는것이
+ *
+ * isEndingForm 전체를 후보 인정에 쓰면 죠·네요 같은 짧은
+ * 어미 후보까지 인정돼 줄여요 -> 줄여죠, 보여주세요 ->
+ * 보여줘네요처럼 제대로 친 말이 바뀝니다. 그래서 후보
+ * 인정은 -하자·-주고·-하는것이 꼴만으로 좁힙니다.
+ * 어간은 사전 단어이거나 사전 단어 두 개를 붙여 친
+ * 말이어야 합니다.
+ */
+private fun isCompoundEndingCandidate(candidate: String): Boolean {
+    if (candidate.length < 3 || isWeird(candidate)) return false
+    val endings = listOf(
+        "하자", "주고", "주자",
+        "하는것이", "하는것도", "하는것을", "하는것은",
+        "하는것만", "하는것", "하는거야", "하는건",
+        "한것이", "한것도", "한것을", "한것은",
+        "할것이", "할것도", "할것을", "할것은"
+    )
+    for (ending in endings) {
+        if (!candidate.endsWith(ending)) continue
+        val stem = candidate.dropLast(ending.length)
+        if (stem.length < 2) continue
+        if (stem in koDict || stem in exactProtectedWords ||
+            stem in wholeOnlyProtectedWords ||
+            isSegmentedDictWord(stem)
+        ) {
+            return true
+        }
+    }
+    return false
+}
+
+/**
+ * 통째로만 보호하는 말 뒤에 조사가 붙은 형태인지 봅니다.
+ * 예: 이거+도, 저거+는, 알려+도
+ *
+ * 원래 말 보호에만 씁니다. 후보 인정(isParticleSegmentedWord)
+ * 까지 넓히면 줄여요 -> 줄여와, 즐거운 -> 즐겨은처럼
+ * 제대로 친 말이 후보로 바뀝니다.
+ */
+private fun isWholeOnlyParticleForm(word: String): Boolean {
+    if (word.length < 3 || isWeird(word)) return false
+    if (word.takeLast(1) !in particles) return false
+    return word.dropLast(1) in wholeOnlyProtectedWords
+}
 
 /**
  * 키 하나만 옆 키로 잘못 누른 입력을 고칩니다.
@@ -3562,7 +3665,8 @@ private fun adjacentPressSwapCorrection(
             if (candidate != word &&
                 candidate.length == word.length &&
                 !isWeird(candidate) &&
-                isStronglyRecognized(candidate)
+                (isStronglyRecognized(candidate) ||
+                    isCompoundEndingCandidate(candidate))
             ) {
                 found.add(candidate)
                 if (found.size > 1) return word
@@ -3604,7 +3708,9 @@ private fun singlePressDeletionCorrection(
         if (candidate != word && candidate.length >= 2 &&
             !isWeird(candidate) &&
             (isStronglyRecognized(candidate) ||
-                hasCorrectParticleForm(candidate))
+                hasCorrectParticleForm(candidate) ||
+                isCompoundEndingCandidate(candidate) ||
+                isOneSyllableParticleForm(candidate))
         ) {
             found.add(candidate)
             if (found.size > 1) return word
@@ -3653,7 +3759,9 @@ private fun vowelSwapDeletionCorrection(
                 if (candidate != word && candidate.length >= 2 &&
                     !isWeird(candidate) &&
                     (isStronglyRecognized(candidate) ||
-                        hasCorrectParticleForm(candidate))
+                        hasCorrectParticleForm(candidate) ||
+                        isCompoundEndingCandidate(candidate) ||
+                        isOneSyllableParticleForm(candidate))
                 ) {
                     found.add(candidate)
                     if (found.size > 1) return word
@@ -4369,7 +4477,9 @@ private fun generalFinalCorrection(
                     // 나와도 안보이게를 씁니다.
                     if (candidate in koDict) {
                         found.add(candidate)
-                    } else if (isSegmentedDictWord(candidate)) {
+                    } else if (isSegmentedDictWord(candidate) ||
+                        isCompoundEndingCandidate(candidate)
+                    ) {
                         foundSegmented.add(candidate)
                     } else if (isParticleSegmentedWord(candidate)) {
                         foundParticle.add(candidate)
