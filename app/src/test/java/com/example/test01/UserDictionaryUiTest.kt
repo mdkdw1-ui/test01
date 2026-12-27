@@ -141,10 +141,10 @@ class UserDictionaryUiTest {
     // ---------- 버전 · 화면 배선 ----------
 
     @Test
-    fun versionIs223() {
+    fun versionIs224() {
         val gradle = source("build.gradle.kts")
-        assertTrue(gradle.contains("versionCode = 223"))
-        assertTrue(gradle.contains("versionName = \"2.23\""))
+        assertTrue(gradle.contains("versionCode = 224"))
+        assertTrue(gradle.contains("versionName = \"2.24\""))
     }
 
     @Test
