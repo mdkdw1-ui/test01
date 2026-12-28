@@ -4422,4 +4422,122 @@ class TypoCorrectorTest {
             )
         )
     }
+
+    @Test
+    fun conversationTypos225() {
+        // 2026-12-28 대화 오타입니다. 하주거나는 ㅐ 대신
+        // 아래 칸 ㅏ를 누른 옆 키 오타이고, 명려어는
+        // 령의 ㅇ 받침이 빠진 입력이라 자동 교정합니다.
+        // 해주거나·해주고·해주는처럼 제대로 친 보조용언
+        // 형태는 해줘내·해죽고·해줘는으로 바뀌지 않게
+        // 그대로 둡니다.
+        assertEquals(
+            "해주거나",
+            TypoCorrector.correctWithPresses(
+                "하주거나", listOf("ㅎ", "ㅏ", "ㅈ", "ㅜ", "ㄱ", "ㅓ", "ㄴ", "ㅏ"), autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "명령어",
+            TypoCorrector.correctWithPresses(
+                "명려어", listOf("ㅁ", "ㅓ", "ㅓ", "ㅇ", "ㄹ", "ㅓ", "ㅓ", "ㅇ", "ㅓ"), autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "해주거나",
+            TypoCorrector.correctWithPresses(
+                "해주거나", listOf("ㅎ", "ㅐ", "ㅈ", "ㅜ", "ㄱ", "ㅓ", "ㄴ", "ㅏ"), autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "명령어",
+            TypoCorrector.correctWithPresses(
+                "명령어", listOf("ㅁ", "ㅓ", "ㅓ", "ㅇ", "ㄹ", "ㅓ", "ㅓ", "ㅇ", "ㅇ", "ㅓ"), autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "해주고",
+            TypoCorrector.correctWithPresses(
+                "하주고", listOf("ㅎ", "ㅏ", "ㅈ", "ㅜ", "ㄱ", "ㅗ"), autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "해주는",
+            TypoCorrector.correctWithPresses(
+                "하주는", listOf("ㅎ", "ㅏ", "ㅈ", "ㅜ", "ㄴ", "ㅡ", "ㄴ"), autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "알려주거나",
+            TypoCorrector.correctWithPresses(
+                "아려주거나", listOf("ㅇ", "ㅏ", "ㄹ", "ㅓ", "ㅓ", "ㅈ", "ㅜ", "ㄱ", "ㅓ", "ㄴ", "ㅏ"), autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "해주고",
+            TypoCorrector.correctWithPresses(
+                "해주고", listOf("ㅎ", "ㅐ", "ㅈ", "ㅜ", "ㄱ", "ㅗ"), autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "해주는",
+            TypoCorrector.correctWithPresses(
+                "해주는", listOf("ㅎ", "ㅐ", "ㅈ", "ㅜ", "ㄴ", "ㅡ", "ㄴ"), autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "해주자",
+            TypoCorrector.correctWithPresses(
+                "해주자", listOf("ㅎ", "ㅐ", "ㅈ", "ㅜ", "ㅈ", "ㅏ"), autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "해주지",
+            TypoCorrector.correctWithPresses(
+                "해주지", listOf("ㅎ", "ㅐ", "ㅈ", "ㅜ", "ㅈ", "ㅣ"), autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "해주네",
+            TypoCorrector.correctWithPresses(
+                "해주네", listOf("ㅎ", "ㅐ", "ㅈ", "ㅜ", "ㄴ", "ㅔ"), autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "해주요",
+            TypoCorrector.correctWithPresses(
+                "해주요", listOf("ㅎ", "ㅐ", "ㅈ", "ㅜ", "ㅇ", "ㅗ", "ㅗ"), autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "해주지만",
+            TypoCorrector.correctWithPresses(
+                "해주지만", listOf("ㅎ", "ㅐ", "ㅈ", "ㅜ", "ㅈ", "ㅣ", "ㅁ", "ㅏ", "ㄴ"), autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "해주게",
+            TypoCorrector.correctWithPresses(
+                "해주게", listOf("ㅎ", "ㅐ", "ㅈ", "ㅜ", "ㄱ", "ㅔ"), autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "해주거든",
+            TypoCorrector.correctWithPresses(
+                "해주거든", listOf("ㅎ", "ㅐ", "ㅈ", "ㅜ", "ㄱ", "ㅓ", "ㄷ", "ㅡ", "ㄴ"), autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "보여주거나",
+            TypoCorrector.correctWithPresses(
+                "보여주거나", listOf("ㅂ", "ㅗ", "ㅇ", "ㅓ", "ㅓ", "ㅈ", "ㅜ", "ㄱ", "ㅓ", "ㄴ", "ㅏ"), autoOnly = true, final = true
+            )
+        )
+        assertEquals(
+            "알려주거나",
+            TypoCorrector.correctWithPresses(
+                "알려주거나", listOf("ㅇ", "ㅏ", "ㄹ", "ㄹ", "ㅓ", "ㅓ", "ㅈ", "ㅜ", "ㄱ", "ㅓ", "ㄴ", "ㅏ"), autoOnly = true, final = true
+            )
+        )
+    }
 }

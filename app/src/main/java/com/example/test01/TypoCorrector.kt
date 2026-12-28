@@ -3547,8 +3547,60 @@ private fun isEndingForm(word: String): Boolean {
             return true
         }
     }
+    // 해주거나·보여주는·알려주거나처럼 보조용언 어간
+    // (-어/아 주-) 뒤에 어미가 붙은 형태도 제대로 친
+    // 말로 봅니다. 이 꼴이 없어 해주거나 -> 해줘내,
+    // 해주고 -> 해죽고, 해주는 -> 해줘는처럼 제대로 친
+    // 말이 바뀌었습니다. 어간 인정은 isAuxiliaryJuStem의
+    // 좁은 조건을 따릅니다.
+    for (ending in auxiliaryJuEndings) {
+        if (!word.endsWith(ending)) continue
+        if (isAuxiliaryJuStem(word.dropLast(ending.length))) {
+            return true
+        }
+    }
     return false
 }
+
+/**
+ * 보조용언 어간(-어/아 주-)인지 봅니다. 예: 해주, 보여주,
+ * 알려주
+ *
+ * 주는 사전 부품으로 넣으면 주거나·주자 같은 형태까지
+ * 나눠 보게 돼 넣지 않고, 주 앞부분이 사전·보호 말로
+ * 인정되거나 앞부분+줘·앞부분+주세요가 사전에 있을 때만
+ * 어간으로 인정합니다(해는 사전 말, 보여줘는 사전 말,
+ * 알려는 통째 보호 말). 주 앞 음절은 받침 없는
+ * -어/아 꼴이어야 합니다. 검사는 사전 조회 몇 번이라
+ * 확정 순간에도 키 반응을 늦추지 않습니다.
+ */
+private fun isAuxiliaryJuStem(stem: String): Boolean {
+    if (stem.length < 2 || !stem.endsWith("주")) return false
+    val head = stem.dropLast(1)
+    val dec = HangulComposer.decompose(head.last()) ?: return false
+    if (dec.third.isNotEmpty()) return false
+    if (dec.second !in setOf(
+            "ㅏ", "ㅓ", "ㅐ", "ㅔ", "ㅗ", "ㅜ",
+            "ㅑ", "ㅕ", "ㅛ", "ㅠ", "ㅒ", "ㅖ"
+        )
+    ) {
+        return false
+    }
+    return head in koDict || head in exactProtectedWords ||
+        head in wholeOnlyProtectedWords ||
+        isSegmentedDictWord(head) ||
+        head + "줘" in koDict ||
+        head + "줘" in wholeOnlyProtectedWords ||
+        head + "주세요" in koDict
+}
+
+// 보조용언 어간 뒤에 붙는 어미입니다. 원래 말 보호에만
+// 씁니다.
+private val auxiliaryJuEndings = listOf(
+    "거나", "든지", "면서", "지만", "거든", "더라", "도록",
+    "려고", "라고", "세요", "네요", "군요", "고", "면", "지",
+    "네", "죠", "요", "는", "던", "게", "서", "자"
+)
 
 private val verbEndings = listOf(
     "고", "면", "나면", "해서", "하면", "하고", "하지",
@@ -3604,6 +3656,23 @@ private fun isCompoundEndingCandidate(candidate: String): Boolean {
             stem in wholeOnlyProtectedWords ||
             isSegmentedDictWord(stem)
         ) {
+            return true
+        }
+    }
+    // 보조용언 어간 뒤 어미 형태도 후보로 인정합니다.
+    // 예: 하주거나 -> 해주거나(ㅏ 대신 위 칸 ㅐ),
+    // 아려주거나 -> 알려주거나. 후보 인정은 어미를
+    // 좁혀 죠·네요·요 같은 짧은 어미는 빼고, 어간은
+    // isAuxiliaryJuStem 조건을 따릅니다. 원래 말이
+    // 제대로 친 형태이면 isEndingForm 보호에서 먼저
+    // 돌아가므로 바뀌지 않습니다.
+    val auxiliaryEndings = listOf(
+        "거나", "든지", "면서", "지만", "고", "면", "는",
+        "자", "지", "게", "도록", "려고"
+    )
+    for (ending in auxiliaryEndings) {
+        if (!candidate.endsWith(ending)) continue
+        if (isAuxiliaryJuStem(candidate.dropLast(ending.length))) {
             return true
         }
     }
