@@ -221,6 +221,14 @@ class EvaluationHarnessTest {
         )
         // 단서가 없으면 맞춤법성 오타를 자동 교체하지 않습니다.
         assertNull(TypoCorrector.oovAutoCorrection("안뇽"))
+        // 삭제 인덱스 경로에서도 같은 1위가 나옵니다. (두 번째 호출은 캐시 사용)
+        assertEquals(
+            "안녕",
+            TypoCorrector.oovCandidates("안뇽").first().word
+        )
+        // 제대로 친 말·숫자 섞인 말은 인덱스를 타도 후보가 없습니다.
+        assertTrue(TypoCorrector.oovCandidates("확인").isEmpty())
+        assertTrue(TypoCorrector.oovCandidates("확인123").isEmpty())
     }
 
     @Test

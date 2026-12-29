@@ -4584,6 +4584,7 @@ fun loadUserDictionary(rawText: String?): Int {
                 !CorrectionGuard.isBlocked(word)
         }
         .toSet()
+    oovIndex = null
     return userDictionary.size
 }
 
@@ -4645,7 +4646,7 @@ data class OovCandidate(val word: String, val cost: Double)
  * 2~3만 단어 Trie는 신뢰할 수 있는 목록 소스가 없어 만들지
  * 않았고, 자모 길이·첫 자모로 미리 걸러 빔처럼 상위 후보만
  * 남기는 방식으로 같은 자리에서 동작하게 했습니다.
- * 마감(기본 35ms)을 넘기면 그때까지 찾은 후보만 씁니다.
+ * 마감(기본 40ms)을 넘기면 그때까지 찾은 후보만 씁니다.
  */
 private val neighborJamoCache = HashMap<String, Set<String>>()
 
@@ -4663,10 +4664,77 @@ private fun baseJamo(key: String): String = when (key) {
     else -> key
 }
 
+/**
+ * SymSpell(MIT, wolfgarbe/SymSpell) 방식 자모 삭제 인덱스입니다.
+ * 사전 단어의 자모 시퀀스에서 최대 2개를 지운 변형을 미리
+ * 만들어 두고, 조회할 때도 같은 변형을 만들어 겹치는 단어를
+ * 유력 후보로 먼저 봅니다. 삭제 인덱스만으로는 가중 비용이
+ * 낮은 편집 거리 3 후보(예: 이웃 키 치환 3회)를 놓칠 수
+ * 있어, 첫 자모 이웃 버킷의 나머지 단어도 이어서 봅니다.
+ * 마감 안에 다 보면 기존 전체 스캔과 같은 후보가 나오고,
+ * 마감이 먼저 오면 유력 후보부터 본 상태로 끊깁니다.
+ * 자모 시퀀스는 인덱스에 캐시해 후보마다 다시 풀지 않습니다.
+ */
+private class OovIndex(
+    val jamoByWord: Map<String, String>,
+    val deleteIndex: Map<String, List<String>>,
+    val firstJamoBuckets: Map<String, List<String>>
+)
+
+@Volatile
+private var oovIndex: OovIndex? = null
+
+/** 자모 시퀀스에서 최대 [depth]개를 지운 변형 집합입니다. */
+private fun jamoDeletes(jamo: String, depth: Int): Set<String> {
+    var frontier = setOf(jamo)
+    val all = HashSet<String>()
+    repeat(depth) {
+        val next = HashSet<String>()
+        for (variant in frontier) {
+            for (i in variant.indices) {
+                next.add(variant.removeRange(i, i + 1))
+            }
+        }
+        all.addAll(next)
+        frontier = next
+    }
+    return all
+}
+
+private fun buildOovIndex(): OovIndex {
+    val dictionary = koDict + suggestionOnlyWords +
+        OovDictionary.words + userDictionary
+    val jamoByWord = HashMap<String, String>(dictionary.size)
+    val deleteIndex = HashMap<String, ArrayList<String>>()
+    val buckets = HashMap<String, ArrayList<String>>()
+    for (candidate in dictionary) {
+        val candJamo = jamoSequence(candidate)
+        if (candJamo.isEmpty()) continue
+        jamoByWord[candidate] = candJamo
+        buckets.getOrPut(candJamo[0].toString()) { ArrayList() }
+            .add(candidate)
+        for (variant in jamoDeletes(candJamo, 2)) {
+            deleteIndex.getOrPut(variant) { ArrayList() }
+                .add(candidate)
+        }
+    }
+    return OovIndex(jamoByWord, deleteIndex, buckets)
+}
+
+private fun oovIndex(): OovIndex {
+    oovIndex?.let { return it }
+    synchronized(this) {
+        oovIndex?.let { return it }
+        val built = buildOovIndex()
+        oovIndex = built
+        return built
+    }
+}
+
 fun oovCandidates(
     word: String,
     touches: List<Pair<Float, Float>?>? = null,
-    deadlineMs: Long = System.currentTimeMillis() + 80
+    deadlineMs: Long = System.currentTimeMillis() + 40
 ): List<OovCandidate> {
     if (word.length < 2 || word.length > 12) return emptyList()
     if (word.any { it.isDigit() }) return emptyList()
@@ -4679,22 +4747,41 @@ fun oovCandidates(
     // 터치 경계 단서가 있으면 이웃 키 치환 비용을 더 낮춥니다.
     val hasTouchEvidence = touches?.any { it != null } == true
     val neighborCost = if (hasTouchEvidence) 0.3 else 0.45
+    val index = oovIndex()
+    // 1) 삭제 인덱스로 유력 후보를 먼저 모읍니다.
+    val priority = LinkedHashSet<String>()
+    index.deleteIndex[target]?.let { priority.addAll(it) }
+    for (variant in jamoDeletes(target, 2)) {
+        index.deleteIndex[variant]?.let { priority.addAll(it) }
+    }
+    // 2) 첫 자모가 같거나 이웃 키인 나머지 버킷을 이어 봅니다.
+    val firstA = target[0].toString()
+    val rest = ArrayList<String>()
+    val firstKeys = neighborJamo(firstA) + firstA
+    for (key in firstKeys) {
+        index.firstJamoBuckets[key]?.let { bucket ->
+            for (candidate in bucket) {
+                if (candidate !in priority) rest.add(candidate)
+            }
+        }
+    }
     val best = ArrayList<OovCandidate>()
     var checked = 0
-    val dictionary = koDict + suggestionOnlyWords +
-        OovDictionary.words + userDictionary
-    for (candidate in dictionary) {
+    for (candidate in priority + rest) {
         if (candidate == word) continue
-        if (kotlin.math.abs(candidate.length - word.length) > 2) continue
-        if (++checked % 128 == 0 &&
+        if (kotlin.math.abs(candidate.length - word.length) > 2) {
+            continue
+        }
+        if (++checked % 64 == 0 &&
             System.currentTimeMillis() > deadlineMs
         ) {
             break
         }
-        val candJamo = jamoSequence(candidate)
-        if (kotlin.math.abs(candJamo.length - target.length) > 2) continue
-        // 첫 자모가 같거나 이웃 키일 때만 봅니다. (빔 가지치기)
-        val firstA = target[0].toString()
+        val candJamo = index.jamoByWord[candidate] ?: continue
+        if (kotlin.math.abs(candJamo.length - target.length) > 2) {
+            continue
+        }
+        // 첫 자모가 같거나 이웃 키일 때만 봅니다. (기존 가지치기)
         val firstB = candJamo[0].toString()
         if (firstA != firstB && firstB !in neighborJamo(firstA)) {
             continue
