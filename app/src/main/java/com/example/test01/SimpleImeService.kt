@@ -3,10 +3,12 @@ package com.example.test01
 import android.annotation.SuppressLint
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.res.ColorStateList
 import android.inputmethodservice.InputMethodService
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
+import android.graphics.drawable.RippleDrawable
 import android.os.Build
 import android.content.Intent
 import android.os.Bundle
@@ -51,6 +53,8 @@ class SimpleImeService : InputMethodService() {
     private var lastTapPos = -1
     private var lastKeyAt = 0L
     private var symbolPage2 = false
+    // v2.26: 아래줄 왼쪽 기호 버튼을 길게 눌러 여는 빠른 기호 팝업.
+    private var quickSymbolMode = false
     private var composing = ""
     private var composingStart = -1
     private var composingEnd = -1
@@ -236,9 +240,9 @@ class SimpleImeService : InputMethodService() {
         suggestionStrip = suggestions
         column.addView(suggestions)
         column.addView(content)
-        // 마침표 팝업: 추천 줄까지 원래 키보드 전체를 약간 블러
-        // 처리하고 사진처럼 가운데 카드로 띄웁니다.
-        if (punctuationMode && Build.VERSION.SDK_INT >= 31) {
+        // 마침표 팝업·빠른 기호 팝업: 추천 줄까지 원래 키보드 전체를
+        // 약간 블러 처리하고 사진처럼 가운데 카드로 띄웁니다.
+        if ((punctuationMode || quickSymbolMode) && Build.VERSION.SDK_INT >= 31) {
             column.setRenderEffect(
                 android.graphics.RenderEffect.createBlurEffect(
                     14f, 14f, android.graphics.Shader.TileMode.CLAMP
@@ -274,7 +278,7 @@ class SimpleImeService : InputMethodService() {
         }
         keyPreview = preview
         frame.addView(preview)
-        if (punctuationMode) {
+        if (punctuationMode || quickSymbolMode) {
             // 스크림 높이를 고정값으로 두면 그만큼 입력 창이 커져
             // 키보드가 위로 밀려 올라갑니다. 실제 키보드 높이를 재서
             // 딱 그만큼만 덮어야 키보드가 아래쪽에 그대로 있습니다.
@@ -297,14 +301,19 @@ class SimpleImeService : InputMethodService() {
                 )
                 setOnClickListener {
                     punctuationMode = false
+                    quickSymbolMode = false
                     setInputView(onCreateInputView())
                 }
             }
             frame.addView(scrim)
-            val popup = punctuationView()
+            val popup = if (quickSymbolMode) quickSymbolView() else punctuationView()
             popup.elevation = dp(16).toFloat()
+            // 빠른 기호는 7칸 두 줄이라 조금 더 넓게 펼쳐 글자가 잘리지
+            // 않게 하고, 기존 구두점 팝업은 원래 너비 그대로 둡니다.
+            val popupWidth = (resources.displayMetrics.widthPixels *
+                (if (quickSymbolMode) 0.86f else 0.72f)).toInt()
             popup.layoutParams = FrameLayout.LayoutParams(
-                (resources.displayMetrics.widthPixels * 0.72).toInt(),
+                popupWidth,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply {
                 // 프레임 높이가 키보드 높이와 같으므로 가운데 정렬이
@@ -446,19 +455,27 @@ class SimpleImeService : InputMethodService() {
         return root
     }
 
-    /** 아래 줄: 한글/영어/기호 모두 같은 위치 */
+    /**
+     * 아래 줄: 한글/영어/기호 모두 같은 위치.
+     * 맨 왼쪽 기호 버튼은 짧게 누르면 기호 레이어를 열고 닫으며,
+     * 길게 누르면 빠른 기호 팝업(? ! . , ~ - / @ ' " ( ) : ;)을 엽니다.
+     * 오른쪽 구두점 버튼은 예전처럼 마지막 기호를 기억하고 길게 누르면
+     * 구두점 팝업이 열립니다 — 왼쪽 버튼이 생겨도 그대로 살립니다.
+     */
     private fun bottomRow(): LinearLayout =
         if (symbolMode) {
             keyRow(
                 listOf("가", "한/영", ",", " ", lastPunct(), "⏎"),
-                weights = listOf(1.5f, 1f, 1f, 4f, 1f, 1.5f),
-                punctPopupKey = lastPunct()
+                weights = SymbolPopup.symbolBottomWeights,
+                punctPopupKey = lastPunct(),
+                quickSymbolKey = SymbolPopup.LEFT_KEY_SYMBOL_MODE
             )
         } else {
             keyRow(
                 listOf("?!", "한/영", "📋", " ", lastPunct(), "🎤", "⏎"),
-                weights = listOf(1f, 1f, 1f, 3f, 1f, 1f, 1f),
-                punctPopupKey = lastPunct()
+                weights = SymbolPopup.normalBottomWeights,
+                punctPopupKey = lastPunct(),
+                quickSymbolKey = SymbolPopup.LEFT_KEY
             )
         }
 
@@ -473,7 +490,10 @@ class SimpleImeService : InputMethodService() {
         // 이 키가 그 기호로 바뀌어도 길게 눌러 팝업을 다시 열 수
         // 있어야 합니다. 예전에는 . , ! ? 일 때만 열려서, 다른
         // 기호를 고르면 팝업으로 돌아갈 길이 없었습니다.
-        punctPopupKey: String? = null
+        punctPopupKey: String? = null,
+        // 아래줄 맨 왼쪽 기호 버튼의 키 토큰입니다. 이 키만 누르는
+        // 순간이 아니라 손을 뗄 때 동작하게 따로 붙입니다.
+        quickSymbolKey: String? = null
     ): LinearLayout {
         val rowView = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -529,7 +549,13 @@ class SimpleImeService : InputMethodService() {
             styleKey(btn, key)
             keyButtons.add(btn to key)
             if (key == "⌫") attachBackspaceRepeat(btn)
-            else {
+            else if (quickSymbolKey != null && key == quickSymbolKey) {
+                // 맨 아래 왼쪽 기호 버튼: 짧은 탭은 기존 기호 레이어 전환을
+                // 그대로 하고, 길게 누르면 빠른 기호 팝업을 엽니다.
+                // 누르는 순간 레이어를 바꾸면 화면이 다시 만들어져 버튼이
+                // 사라지므로, 이 키만 손을 뗄 때(탭) 동작하게 합니다.
+                attachSymbolKeyTouch(btn, key)
+            } else {
                 // 모든 키를 누르는 순간 입력합니다. 스페이스·구두점도
                 // 마찬가지라, 빠르게 겹쳐 쳐도 누른 순서대로 들어갑니다.
                 // 길게 누르기가 되면 방금 들어간 스페이스·구두점을
@@ -560,6 +586,7 @@ class SimpleImeService : InputMethodService() {
                         }
                         finishComposing()
                         punctuationMode = true
+                        quickSymbolMode = false
                         setInputView(onCreateInputView())
                         true
                     }
@@ -595,7 +622,9 @@ class SimpleImeService : InputMethodService() {
 
     private fun keyLabel(key: String): String = when {
         key == " " -> "space"
-        key == "?!" -> if (symbolMode) "한글" else "!#1"
+        // v2.26: 맨 아래 왼쪽 기호 버튼. 짧게 누르면 기호 레이어를 열고
+        // 닫고, 길게 누르면 빠른 기호 팝업(? ! . , …)이 열립니다.
+        key == "?!" -> "기호"
         key == "AI" -> if (aiEnabled()) "AI ON" else "AI OFF"
         shiftOn && korean && koShift.containsKey(key) -> koShift[key]!!
         shiftOn && !korean && key.length == 1 &&
@@ -788,6 +817,72 @@ class SimpleImeService : InputMethodService() {
         }
     }
 
+    /**
+     * 아래줄 맨 왼쪽 기호 버튼입니다.
+     * - 짧은 탭(손을 뗄 때): 기존 기호 키 동작 그대로 — 일반 모드는
+     *   기호 레이어(!#1) 열기, 기호 레이어는 한글("가")로 돌아가기.
+     * - 길게 누르기: 빠른 기호 팝업(? ! . , ~ - / @ ' " ( ) : ;)을 엽니다.
+     *   팝업에서 고른 기호는 조합 중인 글자를 확정한 뒤 바로 입력됩니다.
+     */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun attachSymbolKeyTouch(btn: Button, key: String) {
+        var activePointerId = -1
+        var longPressed = false
+        var longPressRunnable: Runnable? = null
+        btn.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN,
+                MotionEvent.ACTION_POINTER_DOWN -> {
+                    if (activePointerId != -1) return@setOnTouchListener true
+                    activePointerId =
+                        event.getPointerId(event.actionIndex)
+                    longPressed = false
+                    showKeyPreview(key, btn)
+                    val runnable = Runnable {
+                        // 화면이 그 사이 바뀌었으면 옛 버튼에서 팝업을
+                        // 다시 열지 않습니다.
+                        if (btn.isAttachedToWindow) {
+                            longPressed = true
+                            vibrate()
+                            quickSymbolMode = true
+                            punctuationMode = false
+                            setInputView(onCreateInputView())
+                        }
+                    }
+                    longPressRunnable = runnable
+                    mainHandler.postDelayed(runnable, 400)
+                    true
+                }
+                MotionEvent.ACTION_UP,
+                MotionEvent.ACTION_POINTER_UP -> {
+                    if (event.getPointerId(event.actionIndex) !=
+                        activePointerId
+                    ) {
+                        return@setOnTouchListener true
+                    }
+                    activePointerId = -1
+                    longPressRunnable?.let {
+                        mainHandler.removeCallbacks(it)
+                    }
+                    longPressRunnable = null
+                    // 길게 누르기가 이미 팝업을 열었으면 탭 동작은 하지
+                    // 않습니다. 짧은 탭일 때만 기존 기호 키 동작을 합니다.
+                    if (!longPressed) onKey(key)
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    activePointerId = -1
+                    longPressRunnable?.let {
+                        mainHandler.removeCallbacks(it)
+                    }
+                    longPressRunnable = null
+                    true
+                }
+                else -> true
+            }
+        }
+    }
+
     /** 백스페이스 길게 누르면 연속 삭제 */
     @SuppressLint("ClickableViewAccessibility")
     private fun attachBackspaceRepeat(btn: Button) {
@@ -858,7 +953,8 @@ class SimpleImeService : InputMethodService() {
     }
 
     private val vowelKeys = setOf("ㅐ", "ㅔ", "ㅗ", "ㅓ", "ㅏ", "ㅣ", "ㅜ", "ㅡ")
-    private val specialKeys = setOf("⇧", "⌫", "한/영", "?!", "📋", "AI", "⏎", " ")
+    private val specialKeys =
+        setOf("⇧", "⌫", "한/영", "?!", "가", "📋", "🎤", "AI", "⏎", " ")
 
     private fun styleKey(btn: Button, key: String) {
         val colors = when {
@@ -881,6 +977,12 @@ class SimpleImeService : InputMethodService() {
         // 먹어서 가장자리를 누르면 키가 씹혔습니다.
         val inset = dp(1)
         btn.background = InsetDrawable(shape, inset, inset, inset, inset)
+        // 배경을 GradientDrawable로 바꾸면 버튼 기본 리플이 사라집니다.
+        // 누르는 동안 밝은 물결을 앞면(foreground)에 얹어, 키가 눌렸다는
+        // 걸 손끝에서 바로 보이게 합니다.
+        btn.foreground = RippleDrawable(
+            ColorStateList.valueOf(0x40FFFFFF), null, null
+        )
         btn.setTextColor(
             if (key in vowelKeys || key in specialKeys ||
                 (key.length == 1 && key[0].isDigit())
@@ -948,6 +1050,7 @@ class SimpleImeService : InputMethodService() {
         backspaceRepeating = false
         clipboardMode = false
         punctuationMode = false
+        quickSymbolMode = false
         symbolMode = false
         symbolPage2 = false
         shiftOn = false
@@ -1204,10 +1307,10 @@ class SimpleImeService : InputMethodService() {
             " " -> { pendingAccidentalPunct = false; commitWordWithSpace() }
             else -> {
                 if (symbolMode || key.length == 1 && key[0].isDigit() ||
-                    // 마침표 팝업에서 고른 기호(; : # ♡ 등)가 아래줄
-                    // 키에 기억된 경우도 조합 글자가 아니라 바로 입력합니다.
-                    key in listOf(",", ".", "!", "?", ";", ":",
-                        "#", "*", "♡", "^", "~", "@", "'")
+                    // 오른쪽 구두점 버튼에 기억된 기호(; : # ♡ 등)는
+                    // 조합 글자가 아니라 바로 입력합니다. 목록은 팝업
+                    // 기호(SymbolPopup.punctSymbols)와 한곳에서 맞춥니다.
+                    SymbolPopup.isPunctSymbol(key)
                 ) {
                     finishComposing()
                     ic.commitText(key, 1)
@@ -1844,65 +1947,136 @@ class SimpleImeService : InputMethodService() {
         }
     }
 
-    private fun punctuationView(): View {
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(0xCC2B3245.toInt(), 0xCC171B26.toInt())
-            ).apply { cornerRadius = dp(18).toFloat() }
-            setPadding(dp(10), dp(10), dp(10), dp(10))
-        }
-        val marks = listOf("#", "*", "♡", "^", "~", "@", "'", "!", "?", ",", ".", ";", ":")
-        marks.chunked(7).forEach { chunk ->
-          val chunkRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(44)
-            )
-          }
-          chunk.forEach { mark ->
-            chunkRow.addView(Button(this).apply {
-                text = mark
-                isAllCaps = false
-                textSize = 16f
-                setPadding(0, 0, 0, 0)
+    /**
+     * 팝업 카드(블러 위에 뜨는 둥근 어두운 판). 기존 구두점 팝업과
+     * v2.26 빠른 기호 팝업이 같은 모양을 씁니다.
+     */
+    private fun symbolPopupCard(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(0xCC2B3245.toInt(), 0xCC171B26.toInt())
+        ).apply { cornerRadius = dp(18).toFloat() }
+        setPadding(dp(10), dp(10), dp(10), dp(10))
+    }
+
+    private fun popupTitle(text: String): TextView = TextView(this).apply {
+        this.text = text
+        textSize = 12f
+        gravity = Gravity.CENTER
+        setTextColor(0xCCFFFFFF.toInt())
+        layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(28)
+        )
+    }
+
+    /**
+     * 팝업 안의 기호 칸들. 마지막 줄이 덜 차면 빈 칸으로 채워
+     * 모든 기호 칸의 너비가 같도록 맞춥니다.
+     * 고른 기호는 조합 중인 글자를 먼저 확정한 뒤 입력하고 팝업을 닫습니다.
+     * (예전에는 구두점 팝업이 조합 글자를 확정하지 않고 commitText를 해서
+     *  조합 중인 한 글자를 고른 기호가 덮어썼습니다.)
+     */
+    private fun symbolGrid(
+        rows: List<List<String>>,
+        columns: Int,
+        heightDp: Int,
+        textSp: Float,
+        rememberAsPunct: Boolean
+    ): List<View> {
+        val views = mutableListOf<View>()
+        rows.forEach { chunk ->
+            val chunkRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
                 layoutParams = LinearLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.MATCH_PARENT, 1f
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(heightDp)
                 )
-                styleKey(this, mark)
-                setOnClickListener {
-                    vibrate()
-                    setLastPunct(mark)
-                    pendingAccidentalPunct = false
-                    currentInputConnection?.commitText(mark, 1)
-                    punctuationMode = false
-                    setInputView(onCreateInputView())
-                }
-            })
-          }
-          // 둘째 줄은 6개라 첫 줄 7개와 칸 너비가 달라지지 않게
-          // 빈 칸을 채워 모든 기호 칸을 같은 크기로 맞춥니다.
-          repeat(7 - chunk.size) {
-            chunkRow.addView(View(this).apply {
-                layoutParams = LinearLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.MATCH_PARENT, 1f
-                )
-            })
-          }
-          root.addView(chunkRow)
-        }
-        root.addView(Button(this).apply {
-            text = "← 키보드"
-            isAllCaps = false
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(40)
-            )
-            setOnClickListener {
-                punctuationMode = false
-                setInputView(onCreateInputView())
             }
-        })
+            chunk.forEach { mark ->
+                chunkRow.addView(Button(this).apply {
+                    text = mark
+                    isAllCaps = false
+                    textSize = textSp
+                    setPadding(0, 0, 0, 0)
+                    layoutParams = LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.MATCH_PARENT, 1f
+                    )
+                    styleKey(this, mark)
+                    setOnClickListener {
+                        vibrate()
+                        if (rememberAsPunct) setLastPunct(mark)
+                        pendingAccidentalPunct = false
+                        finishComposing()
+                        currentInputConnection?.commitText(mark, 1)
+                        punctuationMode = false
+                        quickSymbolMode = false
+                        setInputView(onCreateInputView())
+                    }
+                })
+            }
+            repeat(columns - chunk.size) {
+                chunkRow.addView(View(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.MATCH_PARENT, 1f
+                    )
+                })
+            }
+            views.add(chunkRow)
+        }
+        return views
+    }
+
+    private fun popupCloseButton(): Button = Button(this).apply {
+        text = "← 키보드"
+        isAllCaps = false
+        textSize = 14f
+        setPadding(0, 0, 0, 0)
+        layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(40)
+        ).apply { topMargin = dp(4) }
+        styleKey(this, "한/영")
+        setOnClickListener {
+            punctuationMode = false
+            quickSymbolMode = false
+            setInputView(onCreateInputView())
+        }
+    }
+
+    /** 오른쪽 아래 구두점 버튼을 길게 눌렀을 때 뜨는 기존 팝업. */
+    private fun punctuationView(): View {
+        val root = symbolPopupCard()
+        root.addView(popupTitle("문장부호"))
+        for (row in symbolGrid(
+            SymbolPopup.punctRows(),
+            SymbolPopup.PUNCT_COLUMNS,
+            heightDp = 44,
+            textSp = 16f,
+            rememberAsPunct = true
+        )) {
+            root.addView(row)
+        }
+        root.addView(popupCloseButton())
+        return root
+    }
+
+    /**
+     * v2.26: 왼쪽 아래 기호 버튼을 길게 눌렀을 때 뜨는 빠른 기호 팝업.
+     * ? ! . , 를 맨 앞에 두고 ~ - / @ ' " ( ) : ; 를 바로 입력합니다.
+     * 오른쪽 구두점 버튼이 기억하는 마지막 기호는 건드리지 않습니다.
+     */
+    private fun quickSymbolView(): View {
+        val root = symbolPopupCard()
+        root.addView(popupTitle("빠른 기호"))
+        for (row in symbolGrid(
+            SymbolPopup.quickRows(),
+            SymbolPopup.QUICK_COLUMNS,
+            heightDp = 48,
+            textSp = 17f,
+            rememberAsPunct = false
+        )) {
+            root.addView(row)
+        }
+        root.addView(popupCloseButton())
         return root
     }
 
