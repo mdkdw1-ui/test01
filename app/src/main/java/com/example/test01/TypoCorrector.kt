@@ -823,11 +823,24 @@ fun completions(prefix: String): List<String> {
     // 완성형은 자동 교체하지 않고 추천 줄에서 골라야 하므로,
     // 제대로 친 한 글자가 바뀌는 일은 없습니다. 사전이
     // 수백 개라 배경 스레드 추천 계산에서 부담이 없습니다.
+    //
+    // v2.29: 짧은 말부터가 아니라 한국어 빈도 순위(WordFrequency,
+    // MIT FrequencyWords 목록)가 높은 말부터 보여줍니다. 예전에는
+    // 같은 길이면 Set 순서에 따라 확실·확인 순서가 바뀔 수 있었는데,
+    // 이제 '확' -> 확인, '있' -> 있어·있어요처럼 자주 쓰는 말이 먼저 옵니다.
+    // 목록에 없는 말은 뒤로 가고, 그 안에서는 길이·글자 순입니다.
     if (prefix.isEmpty()) return emptyList()
     return (koDict + suggestionOnlyWords + OovDictionary.words +
         userDictionary)
         .filter { it.startsWith(prefix) && it != prefix }
-        .sortedBy { it.length }.take(4)
+        .sortedWith(
+            compareBy(
+                { WordFrequency.rank(it) },
+                { it.length },
+                { it }
+            )
+        )
+        .take(4)
 }
 
 fun fixAccidentalPunct(text: String): String {
@@ -4719,6 +4732,14 @@ private data class SegmentOption(
     val lastWasEnding: Boolean = false
 )
 
+/** 구간 후보 정렬입니다. 비용이 같으면 빈도 높은 형태가 먼저입니다. */
+private val segmentOptionOrder: Comparator<SegmentOption> =
+    compareBy<SegmentOption>(
+        { it.cost },
+        { WordFrequency.rank(it.text) },
+        { it.text }
+    )
+
 private val segmentOptionCache =
     mutableMapOf<String, List<SegmentOption>>()
 
@@ -4832,7 +4853,8 @@ private fun segmentedLongCorrection(word: String, deadline: Long): String {
                 )
             }
         }
-        val result = options.sortedBy { it.cost }.take(5)
+        // v2.29: 비용이 같으면 빈도 높은 형태를 우선으로 남깁니다.
+        val result = options.sortedWith(segmentOptionOrder).take(5)
         if (System.currentTimeMillis() <= deadline) {
             segmentCache[segment] = result
         }
@@ -4920,7 +4942,7 @@ private fun segmentedLongCorrection(word: String, deadline: Long): String {
     }
     val finals = bestAt[word.length]
         .filter { it.text.isNotBlank() }
-        .sortedBy { it.cost }
+        .sortedWith(segmentOptionOrder)
     if (finals.isEmpty()) return word
     val best = finals.first()
     // 구간 비용 0으로 나눠지는 말은 제대로 친 말입니다.
@@ -5204,8 +5226,12 @@ fun layoutSuggestion(word: String): String? {
         if (word.lowercase() in enDict) return null
         val converted = LayoutConverter.englishToKorean(word)
         if (converted == word || isWeird(converted)) return null
+        // v2.29: 사전·확장 목록에 없어도 한국어 빈도 상위 6,000개에
+        // 있는 말이면 영타 변환 추천을 보여줍니다. (추천 줄 후보로만
+        // 쓰고 자동 교체는 하지 않습니다)
         return if (isRecognizedWord(converted) ||
-            converted in OovDictionary.words
+            converted in OovDictionary.words ||
+            WordFrequency.isKnown(converted)
         ) {
             converted
         } else {
@@ -5244,10 +5270,17 @@ data class OovCandidate(val word: String, val cost: Double)
  * - 인접 두 키 전치: 중간 비용
  * - 키 중앙 탭으로 보이는 치환·일반 삽입삭제: 높은 비용
  * 후보 사전은 koDict + 추천 전용 + 확장 목록(약 1,000단어)입니다.
- * 2~3만 단어 Trie는 신뢰할 수 있는 목록 소스가 없어 만들지
- * 않았고, 자모 길이·첫 자모로 미리 걸러 빔처럼 상위 후보만
- * 남기는 방식으로 같은 자리에서 동작하게 했습니다.
- * 마감(기본 40ms)을 넘기면 그때까지 찾은 후보만 씁니다.
+ * 2~3만 단어 Trie는 만들지 않았고, 자모 길이·첫 자모로 미리
+ * 걸러 빔처럼 상위 후보만 남기는 방식으로 같은 자리에서 동작하게
+ * 했습니다. 마감(기본 40ms)을 넘기면 그때까지 찾은 후보만 씁니다.
+ *
+ * v2.29: 오픈소스 한국어 빈도 목록(WordFrequency, hermitdave/
+ * FrequencyWords MIT 상위 6,000개)을 동점 정렬에 넣었습니다.
+ * 자모 비용이 똑같은 후보가 둘 이상이면 더 흔히 쓰는 말이 1위가
+ * 됩니다. 새 후보를 만들거나 자동 교체 기준(비용·마진)을 낮추지는
+ * 않으므로 원래 보수적인 교정 범위는 그대로입니다.
+ * 또한 터치 좌표가 누른 키 경계에 걸린 자리는 이웃 키 치환 비용을
+ * 조금 더 낮춰(×0.8) 먼저 보게 했습니다. (키 중앙 탭은 그대로)
  */
 private val neighborJamoCache = HashMap<String, Set<String>>()
 
@@ -5257,11 +5290,28 @@ private fun neighborJamo(key: String): Set<String> =
         KeyGeometry.neighbors(key, maxDistance = 1f).toSet()
     }
 
+// v2.29: OOV 가중 편집 거리 안쪽 루프에서 글자->문자열 변환과
+// 이웃 집합 조회를 매번 새로 하지 않도록 글자 단위로 캐시합니다.
+private val neighborJamoCharCache = HashMap<Char, Set<String>>()
+private val jamoCharText = HashMap<Char, String>()
+
+private fun jamoText(c: Char): String = jamoCharText.getOrPut(c) { c.toString() }
+
+private fun neighborJamoOf(c: Char): Set<String> =
+    neighborJamoCharCache.getOrPut(c) { neighborJamo(jamoText(c)) }
+
+/** ㅔ↔ㅣ, ㅡ↔ㅜ, ㅐ↔ㅔ, ㅏ↔ㅣ 처럼 손가락이 헷갈리기 쉬운 모음 쌍입니다. */
+private fun isConfusableVowelPair(x: Char, y: Char): Boolean =
+    (x == 'ㅔ' && y == 'ㅣ') || (x == 'ㅣ' && y == 'ㅔ') ||
+        (x == 'ㅡ' && y == 'ㅜ') || (x == 'ㅜ' && y == 'ㅡ') ||
+        (x == 'ㅐ' && y == 'ㅔ') || (x == 'ㅔ' && y == 'ㅐ') ||
+        (x == 'ㅏ' && y == 'ㅣ') || (x == 'ㅣ' && y == 'ㅏ')
+
 /** 쌍모음·쌍자음을 실제 키 위치로 되돌립니다. 예: ㅛ->ㅗ, ㄲ->ㄱ */
-private fun baseJamo(key: String): String = when (key) {
-    "ㅑ" -> "ㅏ"; "ㅒ" -> "ㅐ"; "ㅕ" -> "ㅓ"; "ㅖ" -> "ㅔ"
-    "ㅛ" -> "ㅗ"; "ㅠ" -> "ㅜ"
-    "ㄲ" -> "ㄱ"; "ㄸ" -> "ㄷ"; "ㅃ" -> "ㅂ"; "ㅆ" -> "ㅅ"; "ㅉ" -> "ㅈ"
+private fun baseJamoOf(key: Char): Char = when (key) {
+    'ㅑ' -> 'ㅏ'; 'ㅒ' -> 'ㅐ'; 'ㅕ' -> 'ㅓ'; 'ㅖ' -> 'ㅔ'
+    'ㅛ' -> 'ㅗ'; 'ㅠ' -> 'ㅜ'
+    'ㄲ' -> 'ㄱ'; 'ㄸ' -> 'ㄷ'; 'ㅃ' -> 'ㅂ'; 'ㅆ' -> 'ㅅ'; 'ㅉ' -> 'ㅈ'
     else -> key
 }
 
@@ -5335,7 +5385,8 @@ private fun oovIndex(): OovIndex {
 fun oovCandidates(
     word: String,
     touches: List<Pair<Float, Float>?>? = null,
-    deadlineMs: Long = System.currentTimeMillis() + 40
+    deadlineMs: Long = System.currentTimeMillis() + 40,
+    presses: List<String>? = null
 ): List<OovCandidate> {
     if (word.length < 2 || word.length > 12) return emptyList()
     if (word.any { it.isDigit() }) return emptyList()
@@ -5348,6 +5399,12 @@ fun oovCandidates(
     // 터치 경계 단서가 있으면 이웃 키 치환 비용을 더 낮춥니다.
     val hasTouchEvidence = touches?.any { it != null } == true
     val neighborCost = if (hasTouchEvidence) 0.3 else 0.45
+    // 자모 자리별로 손가락이 키 경계에 걸친 터치가 있는지 봅니다.
+    // 누른 키 기록과 자모 시퀀스가 1:1로 맞을 때만(복합모음·쌍받침
+    // 없이 한 번 누름 = 한 자모) 적용합니다.
+    val boundaryPositions = boundaryTouchPositions(
+        presses, touches, target
+    )
     val index = oovIndex()
     // 1) 삭제 인덱스로 유력 후보를 먼저 모읍니다.
     val priority = LinkedHashSet<String>()
@@ -5388,15 +5445,61 @@ fun oovCandidates(
             continue
         }
         val cost = weightedJamoDistance(
-            target, candJamo, neighborCost, nearBackspace, nearSpace
+            target, candJamo, neighborCost, nearBackspace, nearSpace,
+            boundaryPositions
         )
         if (cost <= 1.6) {
             best.add(OovCandidate(candidate, cost))
-            best.sortBy { it.cost }
+            best.sortWith(oovCandidateOrder)
             while (best.size > 5) best.removeAt(best.lastIndex)
         }
     }
-    return best.sortedBy { it.cost }
+    return best.sortedWith(oovCandidateOrder)
+}
+
+/**
+ * OOV 후보 정렬입니다. 비용이 낮은 순서가 먼저이고, 비용이 같으면
+ * 한국어 빈도 순위가 높은 말(작은 rank)이 먼저입니다.
+ * v2.29: 예전에는 비용이 같은 후보의 순서가 사전 Set 순서에 따라
+ * 달라졌는데, 이제는 더 흔히 쓰는 말이 추천 1순위가 됩니다.
+ */
+private val oovCandidateOrder: Comparator<OovCandidate> =
+    compareBy<OovCandidate>(
+        { it.cost },
+        { WordFrequency.rank(it.word) },
+        { it.word.length },
+        { it.word }
+    )
+
+/**
+ * 누른 키와 터치 좌표가 자모 자리와 1:1로 맞을 때, 손가락이 키 경계
+ * 0.35칸 안쪽에 걸려 이웃 키가 후보에 오른 자리를 표시합니다.
+ * 예를 들어 ㅂ의 오른쪽 경계를 눌렀으면 그 자리가 true입니다.
+ * 자리 수가 다르거나(복합모음 등) 경계 터치가 없으면 null입니다.
+ */
+private fun boundaryTouchPositions(
+    presses: List<String>?,
+    touches: List<Pair<Float, Float>?>?,
+    target: String
+): BooleanArray? {
+    if (presses == null || touches == null) return null
+    if (presses.size != touches.size) return null
+    if (presses.size != target.length) return null
+    var any = false
+    val out = BooleanArray(target.length)
+    for (i in presses.indices) {
+        val press = presses[i]
+        if (press.length != 1 || press[0] != target[i]) continue
+        val touch = touches[i] ?: continue
+        val near = KeyGeometry.touchNeighbors(
+            press, touch.first, touch.second
+        )
+        if (near.isNotEmpty()) {
+            out[i] = true
+            any = true
+        }
+    }
+    return if (any) out else null
 }
 
 /** 가중 자모 편집 거리입니다. 전치(인접 두 키 바꿈)도 봅니다. */
@@ -5405,27 +5508,35 @@ private fun weightedJamoDistance(
     b: String,
     neighborCost: Double,
     nearBackspace: Set<String>,
-    nearSpace: Set<String>
+    nearSpace: Set<String>,
+    boundaryPositions: BooleanArray? = null
 ): Double {
-    fun insertCost(ch: Char): Double = when (ch.toString()) {
-        in nearBackspace, in nearSpace -> 0.5
-        else -> 0.9
-    }
-    fun substituteCost(x: Char, y: Char): Double {
+    fun insertCost(ch: Char): Double =
+        if (jamoText(ch) in nearBackspace || jamoText(ch) in nearSpace) {
+            0.5
+        } else {
+            0.9
+        }
+    fun substituteCost(position: Int, x: Char, y: Char): Double {
         if (x == y) return 0.0
-        val xs = x.toString()
-        val ys = y.toString()
         // ㅔ↔ㅣ, ㅡ↔ㅜ, ㅐ↔ㅔ, ㅏ↔ㅣ 한 쌍은 기존 예외와 같게
-        // 낮은 비용으로 봅니다.
-        val vowelPairs = setOf(
-            "ㅔ" to "ㅣ", "ㅣ" to "ㅔ", "ㅡ" to "ㅜ", "ㅜ" to "ㅡ",
-            "ㅐ" to "ㅔ", "ㅔ" to "ㅐ", "ㅏ" to "ㅣ", "ㅣ" to "ㅏ"
-        )
-        if ((xs to ys) in vowelPairs) return 0.4
-        return if (ys in neighborJamo(xs) ||
-            baseJamo(ys) in neighborJamo(baseJamo(xs))
+        // 낮은 비용으로 봅니다. (v2.29: 자리마다 setOf를 새로 만들던
+        // 것을 글자 비교로 바꿔 OOV 검색 안에서 할당을 줄였습니다)
+        if (isConfusableVowelPair(x, y)) return 0.4
+        val ys = jamoText(y)
+        return if (ys in neighborJamoOf(x) ||
+            jamoText(baseJamoOf(y)) in neighborJamoOf(baseJamoOf(x))
         ) {
-            neighborCost
+            // v2.29: 손가락이 이 자리의 키 경계에 걸쳐 눌렸으면
+            // 이웃 키 치환 비용을 조금 더 낮춰 유력 후보로 봅니다.
+            if (boundaryPositions != null &&
+                position < boundaryPositions.size &&
+                boundaryPositions[position]
+            ) {
+                neighborCost * 0.8
+            } else {
+                neighborCost
+            }
         } else {
             1.0
         }
@@ -5442,7 +5553,9 @@ private fun weightedJamoDistance(
             var bestCost = minOf(
                 prev[j] + insertCost(a[i - 1]),
                 cur[j - 1] + insertCost(b[j - 1]),
-                prev[j - 1] + substituteCost(a[i - 1], b[j - 1])
+                prev[j - 1] + substituteCost(
+                    i - 1, a[i - 1], b[j - 1]
+                )
             )
             if (i > 1 && j > 1 &&
                 a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1]
@@ -5468,7 +5581,7 @@ fun oovSuggestion(
     presses: List<String> = emptyList(),
     touches: List<Pair<Float, Float>?>? = null
 ): String? {
-    val candidates = oovCandidates(word, touches)
+    val candidates = oovCandidates(word, touches, presses = presses)
     val first = candidates.firstOrNull() ?: return null
     return if (first.cost <= 1.1) first.word else null
 }
@@ -5485,7 +5598,7 @@ fun oovAutoCorrection(
     presses: List<String> = emptyList(),
     touches: List<Pair<Float, Float>?>? = null
 ): String? {
-    val candidates = oovCandidates(word, touches)
+    val candidates = oovCandidates(word, touches, presses = presses)
     val first = candidates.firstOrNull() ?: return null
     val secondCost = candidates.getOrNull(1)?.cost ?: Double.MAX_VALUE
     val hasEvidence = isWeird(word) ||

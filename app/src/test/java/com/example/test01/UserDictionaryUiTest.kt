@@ -141,10 +141,21 @@ class UserDictionaryUiTest {
     // ---------- 버전 · 화면 배선 ----------
 
     @Test
-    fun versionIs228() {
+    fun versionIs229() {
         val gradle = source("build.gradle.kts")
-        assertTrue(gradle.contains("versionCode = 228"))
-        assertTrue(gradle.contains("versionName = \"2.28\""))
+        assertTrue(gradle.contains("versionCode = 229"))
+        assertTrue(gradle.contains("versionName = \"2.29\""))
+    }
+
+    @Test
+    fun settingsScreenShowsOpenSourceNotice() {
+        val layout = source("src/main/res/layout/activity_main.xml")
+        assertTrue(layout.contains("@+id/tv_open_source_notice"))
+        assertTrue(layout.contains("@string/open_source_notice"))
+        val strings = source("src/main/res/values/strings.xml")
+        assertTrue(strings.contains("name=\"open_source_notice\""))
+        assertTrue(strings.contains("FrequencyWords"))
+        assertTrue(strings.contains("MIT"))
     }
 
     @Test
