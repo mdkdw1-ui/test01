@@ -601,7 +601,7 @@ private val koDict: Set<String> by lazy {
 // 실제적으로는이 -> 실제적으로나이처럼 비문 형태가
 // 후보로 바뀌어 wholeOnlyProtectedWords에 둡니다.
 private val exactProtectedWords = setOf(
-    "할인", "사요", "나", "너", "저", "네", "정도",
+    "할인", "사요", "나", "너", "저", "정도",
     "좋지", "않나", "좋지않나", "않았는데",
     "실제로는", "들리는게"
 )
@@ -676,8 +676,8 @@ private fun isSuggestionRecognized(candidate: String): Boolean {
         "에서", "으로", "에게", "한테", "부터", "까지",
         "처럼", "보다", "입니다", "거야", "게요",
         "은", "는", "이", "가", "을", "를", "의",
-        "도", "에", "만", "로", "와", "과", "랑",
-        "인", "건", "게", "까", "수", "죠", "네", "군"
+        "도", "에", "만", "로", "랑",
+        "인", "건", "까", "네", "군"
     )
     for (stem in suggestionOnlyWords) {
         if (!candidate.startsWith(stem)) continue
@@ -1291,6 +1291,36 @@ fun correctWithPresses(
             word, presses, touches, korean = true
         )
         if (touchFixed != word) return touchFixed
+    }
+    // 받침 뒤에는 로가 아니라 으로가 붙습니다. 예: 그런식로 -> 그런식으로
+    if (autoOnly && final && word.length >= 3) {
+        val particleFixed = particleAllomorphCorrection(word)
+        if (particleFixed != word) return particleFixed
+    }
+    // 흔한 형태·구간으로 정확히 나눠지는 말은 제대로 친 말입니다.
+    if (autoOnly && final && word in commonForms &&
+        word != "할수"
+    ) {
+        return word
+    }
+    // 길게 붙여 친 말은 기존 후보 탐색이 마감 시간을 다 쓰기
+    // 전에 구간 교정으로 먼저 봅니다. 구간 비용 0인 제대로
+    // 친 말은 안에서 그대로 돌아갑니다.
+    if (autoOnly && final && isWeird(word) &&
+        word.count { it in setOf('ㅜ', 'ㅡ', 'ㅠ', 'ㅢ') } == 1
+    ) {
+        val straySplit = strayJamoSplitCorrection(word)
+        if (straySplit != word && !isWeird(straySplit)) {
+            return straySplit
+        }
+    }
+    if (autoOnly && final && word.length >= 7 &&
+        word.count { it in setOf('ㅜ', 'ㅡ', 'ㅠ', 'ㅢ') } != 1
+    ) {
+        val segmentedLong = segmentedLongCorrection(
+            word, System.currentTimeMillis() + 40
+        )
+        if (segmentedLong != word) return segmentedLong
     }
     // 확정 순간에만, 백스페이스를 누르려다 근처 모음을
     // 잘못 눌린 경우를 봅니다.
@@ -3535,6 +3565,7 @@ private fun isRiEndingForm(word: String): Boolean {
  * 붙여 친 말이어야 합니다.
  */
 private fun isEndingForm(word: String): Boolean {
+    if (word in commonVerbForms) return true
     if (word.length < 3 || isWeird(word)) return false
     for (ending in verbEndings) {
         if (!word.endsWith(ending)) continue
@@ -3598,19 +3629,19 @@ private fun isAuxiliaryJuStem(stem: String): Boolean {
 // 씁니다.
 private val auxiliaryJuEndings = listOf(
     "거나", "든지", "면서", "지만", "거든", "더라", "도록",
-    "려고", "라고", "세요", "네요", "군요", "고", "면", "지",
-    "네", "죠", "요", "는", "던", "게", "서", "자"
+    "려고", "라고", "세요", "네요", "군요", "지",
+    "네", "죠", "는", "던", "게", "자"
 )
 
 private val verbEndings = listOf(
     "고", "면", "나면", "해서", "하면", "하고", "하지",
-    "해줘", "줘", "서", "하며", "하지만", "하니까",
+    "해줘", "서", "하며", "하지만", "하니까",
     "하는데", "하거나", "하든지", "하더라", "하네요",
     "하죠", "하군요", "하라고", "하려고", "하도록",
     "하세요", "하면서", "하거든", "하더니", "하는",
     "하던", "하네", "하군", "죠", "려고", "도록", "네",
-    "군", "군요", "거나", "든지", "더라", "지만", "면서",
-    "거든", "더니", "던", "지", "라고", "까요", "네요",
+    "군요", "거나", "든지", "더라", "지만", "면서",
+    "거든", "더니", "던", "라고", "까요", "네요",
     // 생기게·줄게처럼 어간 뒤에 -게가 붙은 형태도 제대로
     // 친 말로 봅니다. 어간이 사전 말일 때만이라 아무 말이나
     // 이 형태로 인정되지는 않습니다.
@@ -3668,7 +3699,7 @@ private fun isCompoundEndingCandidate(candidate: String): Boolean {
     // 돌아가므로 바뀌지 않습니다.
     val auxiliaryEndings = listOf(
         "거나", "든지", "면서", "지만", "고", "면", "는",
-        "자", "지", "게", "도록", "려고"
+        "지", "게", "도록", "려고"
     )
     for (ending in auxiliaryEndings) {
         if (!candidate.endsWith(ending)) continue
@@ -4330,6 +4361,569 @@ private fun myeonuCorrection(word: String, deadline: Long): String {
         candidate, HangulComposer.pressesFor(candidate), deadline
     )
     return if (chained != candidate) chained else candidate
+}
+
+/**
+ * 흔한 동사 어간·활용형과 명사+조사 형태를 모아 둔 목록입니다.
+ * 사전에 통째로 없는 활용형(알아먹잖아·고쳐줬으면·한다고)을
+ * 제대로 친 말로 보호하고, 긴 붙은 말의 구간 후보로 씁니다.
+ * 특정 오타를 외우는 표가 아니라 어간×어미 조합이라 비슷한
+ * 활용형에도 그대로 적용됩니다.
+ */
+private val commonStemForms = listOf(
+    "알아먹", "알아먹어", "고치", "고쳐", "먹", "먹어", "알", "알아",
+    "모르", "몰라", "하", "해", "되", "돼", "있", "있어", "없", "없어",
+    "보", "봐", "가", "오", "와", "주", "줘", "받", "받아", "만들",
+    "만들어", "찾", "찾아", "읽", "읽어", "쓰", "써", "듣", "들어",
+    "말하", "말해", "생각하", "생각해", "확인하", "확인해", "수정하",
+    "수정해", "적용하", "적용해", "사용하", "사용해", "필요하", "필요해",
+    "가능하", "가능해", "좋아하", "좋아해", "원하", "원해", "시작하",
+    "시작해", "끝나", "만나", "배우", "배워", "가르치", "가르쳐",
+    "느끼", "느껴", "웃", "울", "자", "일어나", "앉", "앉아", "서",
+    "걷", "걸어", "뛰", "놀", "일하", "일해", "공부하", "공부해",
+    "얘기하", "얘기해", "대답하", "대답해", "설명하", "설명해",
+    "이해하", "이해해", "기억하", "기억해", "잊", "잊어", "넣", "넣어",
+    "빼", "열", "열어", "닫", "닫아", "켜", "끄", "꺼", "사", "팔",
+    "입", "입어", "벗", "벗어", "마시", "마셔", "타", "내리", "내려",
+    "오르", "올라", "보여주", "보여줘", "알려주", "알려줘", "해주",
+    "해줘", "도와주", "도와줘", "치", "쳐", "맞", "맞아", "틀리",
+    "틀려", "같", "같아", "다르", "달라", "크", "커", "작", "작아",
+    "많", "많아", "적", "적어", "좋", "좋아", "싫", "싫어", "쉽",
+    "쉬워", "어렵", "어려워", "빠르", "빨라", "느리", "느려"
+)
+
+private val commonEndings = listOf(
+    "잖아", "잖아요", "는", "은", "는걸", "는걸로", "는것", "는거",
+    "을", "를", "에", "에서", "에게", "도", "만", "으로", "로", "고",
+    "으면", "해줘", "줬어",
+    "줬으면", "었어", "았어", "겠어", "거야", "걸로", "수",
+    "면서", "니까", "더라", "습니다", "합니다",
+    "인데", "는데", "은데", "거든", "기로", "도록", "려고", "자",
+    "세요", "네요", "군요", "는 지", "는지", "은지", "을지", "거예요",
+    "테니까", "겠다", "겠다고", "었다", "았다", "었으면", "았으면",
+    "었는데", "았는데", "고서", "거나", "든지", "더라도", "라도",
+    "라면", "라고", "라는", "처럼", "보다", "부터",
+    "까지", "조차", "마저", "밖에", "대로", "만큼", "같이",
+    "에서도", "에게도", "으로도", "로도", "에도", "만으로", "도요",
+    "는것도", "는것을", "는것은", "는것만", "한것", "할것", "할게",
+    "할수", "해야", "해야지", "해야해", "해야돼", "해야죠",
+    "하면", "되면", "가면", "오면", "주면", "해주면", "적용하면"
+)
+
+private val commonVerbForms = setOf(
+    "한다", "한다고", "한다면", "하는데", "하는", "하는걸", "하는걸로",
+    "한", "할", "할게", "했다", "했어", "했으면", "했는데", "된다",
+    "된다고", "되는", "된", "될", "있다", "있다고", "있는", "있는걸",
+    "없다", "없다고", "없는", "간다", "간다고", "가는", "온다",
+    "온다고", "오는", "본다", "본다고", "보는", "먹는다", "먹는",
+    "먹는걸", "잔다", "자는", "웃는다", "운다", "안다", "아는",
+    "모른다", "모르는", "준다", "주는", "받는다", "받는", "만든다",
+    "만드는", "찾는다", "찾는", "읽는다", "읽는", "쓴다", "쓰는",
+    "듣는다", "듣는", "말한다", "말하는", "생각한다", "생각하는",
+    "확인한다", "확인하는", "수정한다", "수정하는", "적용한다",
+    "적용하는", "사용한다", "사용하는", "시작한다", "시작하는",
+    "끝난다", "끝나는", "만난다", "만나는", "배운다", "배우는",
+    "느낀다", "느끼는", "일어난다", "일어나는", "앉는다", "앉는",
+    "걷는다", "걷는", "뛴다", "뛰는", "논다", "노는", "일한다",
+    "일하는", "공부한다", "공부하는", "얘기한다", "얘기하는",
+    "대답한다", "대답하는", "설명한다", "설명하는", "이해한다",
+    "이해하는", "기억한다", "기억하는", "넣는다", "넣는", "뺀다",
+    "빼는", "연다", "여는", "닫는다", "닫는", "켠다", "켜는",
+    "끈다", "끄는", "산다", "사는", "판다", "파는", "입는다",
+    "입는", "벗는다", "벗는", "마신다", "마시는", "탄다", "타는",
+    "내린다", "내리는", "오른다", "오르는", "고친다", "고치는",
+    "알아먹는다", "알아먹는", "알아먹는걸", "알아먹는걸로",
+    "다", "더", "또", "곧", "잘", "못", "안", "왜", "뭐", "그",
+    "이", "저", "내", "네", "제", "우리", "너", "나", "여기", "거기",
+    "저기", "어디", "언제", "어떻게", "무엇", "누구", "얼마", "몇",
+    "이거", "저거", "그거", "이것", "저것", "그것", "지금", "오늘",
+    "내일", "어제", "아주", "너무", "정말", "진짜", "아마", "혹시",
+    "쳐도", "쳐서", "쳐야", "친다", "치는", "맞다", "맞는", "틀리다",
+    "틀리는", "같다", "같은", "다르다", "다른", "크다", "큰",
+    "작다", "작은", "많다", "많은", "적다", "적은", "좋다", "좋은",
+    "싫다", "싫은", "쉽다", "쉬운", "어렵다", "어려운", "빠르다",
+    "빠른", "느리다", "느린", "넌", "나는", "너는", "우리는",
+    "저는", "그는", "그녀는", "이건", "저건", "그건", "이거는",
+    "저거는", "그거는", "여기서", "저기서", "거기서", "어디서",
+    "여기에", "저기에", "거기에", "어디에", "여기로", "저기로",
+    "거기로", "어디로", "그런식으로", "이런식으로", "저런식으로",
+    "어떤식으로", "무슨식으로", "고쳐줘", "보여줘", "알려줘", "도와줘",
+    "해주고", "해주는", "해주지만", "해주게", "해주거든",
+    "해주요", "해주네", "네한테", "저한테", "생기게", "있는지"
+)
+
+private val commonForms: Set<String> by lazy {
+    val forms = mutableSetOf<String>()
+    forms.addAll(koDict)
+    forms.addAll(OovDictionary.words)
+    forms.addAll(exactProtectedWords)
+    forms.addAll(wholeOnlyProtectedWords)
+    forms.addAll(commonVerbForms)
+    forms.addAll(
+        listOf(
+            "에서", "에서도", "에게", "에게도", "으로", "으로도", "로",
+            "로도", "은", "는", "이", "가", "을", "를", "의", "도",
+            "에", "에도", "만", "와", "과", "랑", "처럼", "보다",
+            "부터", "까지", "에서는", "에게는", "으로는", "에요",
+            "이에요", "예요", "입니다", "걸로", "것으로", "것", "수",
+            "게", "대로", "만큼", "같이", "뿐", "밖에", "조차", "마저"
+        )
+    )
+    // 어간×어미 조합을 모두 만들면 후보가 수만 개로 늘어
+    // 마감에 걸립니다. 어간과 어미를 따로 구간으로 봅니다.
+    forms.addAll(commonStemForms)
+    forms.addAll(commonEndings.filter { !it.contains(' ') })
+    forms
+}
+
+private val verbLikeForms: Set<String> by lazy {
+    commonForms.filter { form ->
+        form in commonVerbForms ||
+            commonStemForms.any { stem ->
+                form.startsWith(stem) && form.length > stem.length
+            }
+    }.toSet()
+}
+
+/** 첫 세 자모별 형태 색인입니다. 구간 후보를 첫 세 키가 같거나 붙은 것만 봅니다. */
+private val commonFormsByFirstJamo:
+    Map<Pair<String, Int>, List<Pair<String, String>>> by lazy {
+    val map =
+        mutableMapOf<Pair<String, Int>, MutableList<Pair<String, String>>>()
+    for (form in commonForms) {
+        val jamo = pressJamo(form)
+        if (jamo.length < 3) continue
+        map.getOrPut(jamo.substring(0, 3) to jamo.length) {
+            mutableListOf()
+        }.add(form to jamo)
+    }
+    map
+}
+
+private val shortCommonForms: List<Pair<String, String>> by lazy {
+    commonForms.map { it to pressJamo(it) }.filter { it.second.length < 3 }
+}
+
+private fun adjacentJamo(a: String, b: String): Boolean {
+    if (a == b) return true
+    val doubleOf = mapOf(
+        "ㄲ" to "ㄱ", "ㄸ" to "ㄷ", "ㅃ" to "ㅂ", "ㅆ" to "ㅅ", "ㅉ" to "ㅈ"
+    )
+    if (doubleOf[a] == b || doubleOf[b] == a) return true
+    val pa = keyPositions[a] ?: return false
+    val pb = keyPositions[b] ?: return false
+    return kotlin.math.abs(pa.first - pb.first) <= 1 &&
+        kotlin.math.abs(pa.second - pb.second) <= 1.0
+}
+
+/** 음절을 실제 누른 키 단위로 풉니다. ㅕ는 ㅓ 두 번, ㅝ는 ㅜ+ㅓ입니다. */
+private fun pressJamo(text: String): String {
+    val expand = mapOf(
+        'ㅑ' to "ㅏㅏ", 'ㅒ' to "ㅐㅐ", 'ㅕ' to "ㅓㅓ", 'ㅖ' to "ㅔㅔ",
+        'ㅛ' to "ㅗㅗ", 'ㅠ' to "ㅜㅜ", 'ㅘ' to "ㅗㅏ", 'ㅙ' to "ㅗㅐ",
+        'ㅚ' to "ㅗㅣ", 'ㅝ' to "ㅜㅓ", 'ㅞ' to "ㅜㅔ", 'ㅟ' to "ㅜㅣ",
+        'ㅢ' to "ㅡㅣ", 'ㄲ' to "ㄱㄱ", 'ㄸ' to "ㄷㄷ", 'ㅃ' to "ㅂㅂ",
+        'ㅆ' to "ㅅㅅ", 'ㅉ' to "ㅈㅈ", 'ㄳ' to "ㄱㅅ", 'ㄵ' to "ㄴㅈ",
+        'ㄶ' to "ㄴㅎ", 'ㄺ' to "ㄹㄱ", 'ㄻ' to "ㄹㅁ", 'ㄼ' to "ㄹㅂ",
+        'ㄽ' to "ㄹㅅ", 'ㄾ' to "ㄹㅌ", 'ㄿ' to "ㄹㅍ", 'ㅀ' to "ㄹㅎ",
+        'ㅄ' to "ㅂㅅ"
+    )
+    val sb = StringBuilder()
+    for (ch in jamoSequence(text)) {
+        sb.append(expand[ch] ?: ch.toString())
+    }
+    return sb.toString()
+}
+
+/** 자모 단위 가중 편집 거리입니다. 옆 키·쌍자음·스페이스 옆 모음 삭제는 싸게 봅니다. */
+private val nearJamoKeys: Map<String, List<String>> by lazy {
+    val all = keyPositions.keys + listOf("ㄲ", "ㄸ", "ㅃ", "ㅆ", "ㅉ")
+    all.associateWith { key -> all.filter { adjacentJamo(it, key) } }
+}
+
+private val adjacentJamoChars: Map<Char, Set<Char>> by lazy {
+    val map = mutableMapOf<Char, MutableSet<Char>>()
+    for ((a, pa) in keyPositions) {
+        for ((b, pb) in keyPositions) {
+            if (a == b) continue
+            if (kotlin.math.abs(pa.first - pb.first) <= 1 &&
+                kotlin.math.abs(pa.second - pb.second) <= 1.5
+            ) {
+                map.getOrPut(a[0]) { mutableSetOf() }.add(b[0])
+            }
+        }
+    }
+    map
+}
+
+private fun weightedJamoEdit(
+    typed: String,
+    target: String,
+    cap: Double = Double.MAX_VALUE
+): Double {
+    val n = typed.length
+    val m = target.length
+    var prev = DoubleArray(m + 1) { it * 0.9 }
+    var cur = DoubleArray(m + 1)
+    for (i in 1..n) {
+        cur[0] = i * 0.9
+        for (j in 1..m) {
+            val a = typed[i - 1]
+            val b = target[j - 1]
+            val subCost = when {
+                a == b -> 0.0
+                adjacentJamoChars[a]?.contains(b) == true -> {
+                    val pa = keyPositions[a.toString()]
+                    val pb = keyPositions[b.toString()]
+                    if (pa != null && pb != null &&
+                        pa.first != pb.first &&
+                        kotlin.math.abs(pa.second - pb.second) > 0.5
+                    ) {
+                        0.9
+                    } else {
+                        0.6
+                    }
+                }
+                else -> 1.0
+            }
+            val deleteCost = when {
+                a == 'ㅜ' || a == 'ㅡ' -> 0.4
+                i > 1 && typed[i - 2] == a -> 0.3
+                else -> 0.9
+            }
+            val insertCost = when {
+                b == 'ㅇ' -> 0.6
+                j > 1 && target[j - 2] == b -> 0.3
+                b == 'ㅗ' && j < m && target[j] == 'ㅏ' -> 0.3
+                b == 'ㅜ' && j < m && target[j] == 'ㅓ' -> 0.3
+                else -> 0.9
+            }
+            cur[j] = minOf(
+                prev[j] + deleteCost,
+                cur[j - 1] + insertCost,
+                prev[j - 1] + subCost
+            )
+        }
+        if (cur.min() > cap) return cap + 1
+        val tmp = prev
+        prev = cur
+        cur = tmp
+    }
+    return prev[m]
+}
+
+/** 구간 교정 색인을 배경에서 미리 만들어 첫 확정 순간을 늦추지 않습니다. */
+fun warmUpSegmentedCorrection() {
+    commonForms.size
+    commonFormsByFirstJamo.size
+    verbLikeForms.size
+    shortCommonForms.size
+    // 구간 교정 코드 경로까지 배경에서 미리 돌려 둡니다.
+    segmentedLongCorrection(
+        "여기서ㅜ확인ㅜ해줘",
+        System.currentTimeMillis() + 5000
+    )
+    segmentedLongCorrection(
+        "알아넉느누걸로",
+        System.currentTimeMillis() + 5000
+    )
+    repeat(5) {
+        segmentedLongCorrection(
+            "여기서ㅜ확인ㅜ해줘",
+            System.currentTimeMillis() + 5000
+        )
+        segmentedLongCorrection(
+            "알아넉느누걸로",
+            System.currentTimeMillis() + 5000
+        )
+    }
+}
+
+/**
+ * 조사 로/으로의 받침 조건을 고칩니다. 받침(ㄹ 제외) 뒤에는
+ * 으로, 받침이 없거나 ㄹ 받침 뒤에는 로가 붙습니다.
+ * 예: 그런식로 -> 그런식으로, 학교으로 -> 학교로
+ * 바꾼 말이 흔한 형태·나눠지는 말일 때만 적용합니다.
+ */
+private fun particleAllomorphCorrection(word: String): String {
+    if (isWeird(word) || word in commonForms) return word
+    fun recognized(candidate: String): Boolean =
+        candidate in commonForms || isSegmentedDictWord(candidate) ||
+            isParticleSegmentedWord(candidate)
+    if (word.endsWith("으로") && word.length >= 4) {
+        val stem = word.dropLast(2)
+        val dec = HangulComposer.decompose(stem.last()) ?: return word
+        if (dec.third.isEmpty() || dec.third == "ㄹ") {
+            val candidate = stem + "로"
+            if (recognized(candidate)) return candidate
+        }
+        return word
+    }
+    if (word.endsWith("로") && word.length >= 3) {
+        val stem = word.dropLast(1)
+        val dec = HangulComposer.decompose(stem.last()) ?: return word
+        if (dec.third.isNotEmpty() && dec.third != "ㄹ") {
+            val candidate = stem + "으로"
+            if (recognized(candidate)) return candidate
+        }
+    }
+    return word
+}
+
+/**
+ * 길게 붙여 친 말을 구간으로 나눠 각 구간을 흔한 형태와
+ * 맞춰 고칩니다. 사람이 문맥으로 알아듣는 방식처럼, 구간마다
+ * 옆 키·빠진 받침·스페이스 대신 눌린 ㅜ를 허용하되 전체
+ * 비용이 낮고 후보가 하나로 좁혀질 때만 바꿉니다.
+ * 예: 여기서ㅜ오타ㅜ쳐도 -> 여기서 오타 쳐도
+ *     따구알아먹잔ㄹ아 -> 다 알아먹잖아
+ *     고처즈ㅓㅆ며누한다고 -> 고쳐줬으면 한다고
+ *     알아넉느누걸로 -> 알아먹는걸로
+ * 제대로 친 말은 구간 비용 0으로 나눠지면 그대로 둡니다.
+ * 검사는 마감 시간을 공유해 키 반응을 늦추지 않습니다.
+ */
+/** 흔한 형태 구간으로 정확히 나눠지는 말인지 봅니다. */
+private fun isExactCommonSegmentation(word: String): Boolean {
+    if (word in commonForms) return true
+    if (isWeird(word)) return false
+    val reachable = BooleanArray(word.length + 1)
+    reachable[0] = true
+    for (start in word.indices) {
+        if (!reachable[start]) continue
+        for (end in start + 1..minOf(word.length, start + 7)) {
+            val part = word.substring(start, end)
+            if (part in commonForms &&
+                (part.length >= 2 || part in particles ||
+                    part in setOf("다", "그", "넌"))
+            ) {
+                reachable[end] = true
+            }
+        }
+    }
+    return reachable[word.length]
+}
+
+private data class SegmentOption(
+    val text: String,
+    val cost: Double,
+    val segments: Int,
+    val verbLike: Boolean,
+    val edited: Boolean,
+    val lastWasEnding: Boolean = false
+)
+
+private val segmentOptionCache =
+    mutableMapOf<String, List<SegmentOption>>()
+
+private fun segmentedLongCorrection(word: String, deadline: Long): String {
+    if (word.length < 4 || word.length > 14) return word
+    if (word.any { it.isDigit() }) return word
+    if (CorrectionGuard.isBlocked(word)) return word
+    if (word in commonForms) return word
+    if (isExactCommonSegmentation(word)) return word
+
+    fun isVerbLike(form: String): Boolean = form in verbLikeForms
+
+    val attachHeads = setOf(
+        "걸로", "것", "수", "게", "대로", "만큼", "같이", "뿐",
+        "밖에", "으로", "에서", "에게", "에서도", "에게도"
+    )
+
+    // 구간 문자열마다 후보 상위 3개를 캐시합니다.
+    val segmentCache = segmentOptionCache
+    fun segmentOptions(segment: String): List<SegmentOption> {
+        segmentCache[segment]?.let { return it }
+        if (System.currentTimeMillis() > deadline) return emptyList()
+        val typedJamo = pressJamo(segment)
+        val first = typedJamo.firstOrNull()?.toString() ?: return emptyList()
+        fun nearKeys(key: String): List<String> =
+            nearJamoKeys[key].orEmpty()
+        val firstKeys = nearKeys(first)
+        val secondKeys = nearKeys(typedJamo.getOrNull(1)?.toString() ?: "")
+        val thirdKeys = nearKeys(typedJamo.getOrNull(2)?.toString() ?: "")
+        val options = mutableListOf<SegmentOption>()
+        if (segment in commonForms) {
+            val exact = listOf(
+                SegmentOption(segment, 0.0, 1, isVerbLike(segment), false)
+            )
+            segmentCache[segment] = exact
+            return exact
+        }
+        val candidateForms = mutableListOf<Pair<String, String>>()
+        candidateForms.addAll(
+            shortCommonForms.filter {
+                adjacentJamo(it.second.first().toString(), first)
+            }
+        )
+        // 첫 세 자모 중 한 자리만 옆 키로 잘못 누른 후보까지 봅니다.
+        // 세 자리를 모두 흔들면 후보가 수천 개로 늘어 마감에 걸립니다.
+        val typedFirst3 = typedJamo.padEnd(3, ' ').substring(0, 3)
+        val lookupKeys = mutableSetOf(typedFirst3)
+        for (key in firstKeys) {
+            lookupKeys.add(key + typedFirst3.substring(1))
+        }
+        for (key in secondKeys) {
+            lookupKeys.add(
+                typedFirst3.substring(0, 1) + key +
+                    typedFirst3.substring(2)
+            )
+        }
+        for (key in thirdKeys) {
+            lookupKeys.add(typedFirst3.substring(0, 2) + key)
+        }
+        for (lookupKey in lookupKeys) {
+            for (len in typedJamo.length - 2..typedJamo.length + 2) {
+                candidateForms.addAll(
+                    commonFormsByFirstJamo[lookupKey to len].orEmpty()
+                )
+            }
+        }
+        run {
+            for ((form, formJamo) in candidateForms) {
+                if (form == segment) continue
+                if (formJamo.length >= 3 &&
+                    kotlin.math.abs(formJamo.length - typedJamo.length) > 2
+                ) {
+                    continue
+                }
+                // 한 글자 구간은 정확히 맞는 말만 인정합니다.
+                if (segment.length == 1) continue
+                val cap = maxOf(2.2, typedJamo.length * 0.4)
+                val typedLast = typedJamo.last().toString()
+                val formLast = formJamo.last().toString()
+                if (!adjacentJamo(typedLast, formLast) &&
+                    typedLast !in setOf("ㅜ", "ㅡ", "ㄹ") &&
+                    formLast !in setOf("ㅇ", "ㅜ", "ㅡ")
+                ) {
+                    continue
+                }
+                val cost = weightedJamoEdit(typedJamo, formJamo, cap)
+                if (cost > cap) continue
+                val singlePenalty = if (form.length == 1 &&
+                segment.length >= 2 && form !in particles &&
+                form !in commonEndings &&
+                form !in setOf("다", "그", "넌")
+            ) {
+                1.6
+            } else {
+                0.0
+            }
+            val bonus = if (form in setOf(
+                        "다", "그", "넌", "여기",
+                        "거기", "저기", "지금", "오늘", "잘", "못", "안"
+                    )
+                ) {
+                    1.3
+                } else {
+                    0.0
+                }
+                options.add(
+                    SegmentOption(
+                        form, cost - bonus + singlePenalty, 1,
+                        isVerbLike(form), true
+                    )
+                )
+            }
+        }
+        val result = options.sortedBy { it.cost }.take(5)
+        if (System.currentTimeMillis() <= deadline) {
+            segmentCache[segment] = result
+        }
+        return result
+    }
+
+    // 위치마다 상위 후보 3개를 유지해 1·2위 간격을 봅니다.
+    val bestAt = Array(word.length + 1) { mutableListOf<SegmentOption>() }
+    bestAt[0].add(SegmentOption("", 0.0, 0, false, false))
+    for (start in word.indices) {
+        if (bestAt[start].isEmpty()) continue
+        if (System.currentTimeMillis() > deadline) return word
+        // 스페이스 대신 눌린 낱자 ㅜ·ㅡ는 띄어쓰기로 봅니다.
+        val ch = word[start]
+        if (ch == 'ㅜ' || ch == 'ㅡ' || ch == 'ㅠ' || ch == 'ㅢ') {
+            for (base in bestAt[start]) {
+                if (base.text.isEmpty()) continue
+                val next = SegmentOption(
+                    base.text + " ", base.cost + 0.4, base.segments,
+                    base.verbLike, true
+                )
+                bestAt[start + 1].add(next)
+            }
+            bestAt[start + 1] = bestAt[start + 1]
+                .distinctBy { it.text }.sortedBy { it.cost }.take(3)
+                .toMutableList()
+            continue
+        }
+        for (end in start + 1..minOf(word.length, start + 6)) {
+            val segment = word.substring(start, end)
+            if (segment.length == 1 && segment !in particles &&
+                segment !in setOf("다", "그", "넌")
+            ) {
+                continue
+            }
+            for (option in segmentOptions(segment)) {
+                for (base in bestAt[start]) {
+                    val separator = when {
+                        base.text.isEmpty() || base.text.endsWith(" ") -> ""
+                        option.text in attachHeads ||
+                            option.text in commonEndings -> ""
+                        option.verbLike &&
+                            listOf(
+                                "으면", "면", "고", "서", "지", "네",
+                                "요", "다", "잖아", "는데", "니까",
+                                "거나", "든지", "라고", "면서"
+                            ).any {
+                                base.text.substringAfterLast(" ")
+                                    .endsWith(it)
+                            } -> " "
+                        word.any {
+                            it in setOf('ㅜ', 'ㅡ', 'ㅠ', 'ㅢ')
+                        } && (option.verbLike || base.verbLike) -> " "
+                        base.text in setOf("다", "그", "넌", "나", "너") -> " "
+                        else -> ""
+                    }
+                    val next = SegmentOption(
+                        base.text + separator + option.text,
+                        base.cost + option.cost +
+                            if (base.segments > 0 &&
+                                option.text !in commonEndings &&
+                                option.text !in attachHeads
+                            ) {
+                                1.0
+                            } else if (base.lastWasEnding &&
+                                option.text in commonEndings
+                            ) {
+                                1.0
+                            } else {
+                                0.0
+                            } +
+                            if (separator == " ") 0.1 else 0.0,
+                        base.segments + 1,
+                        option.verbLike,
+                        base.edited || option.edited,
+                        option.text in commonEndings
+                    )
+                    bestAt[end].add(next)
+                }
+            }
+            bestAt[end] = bestAt[end]
+                .distinctBy { it.text }.sortedBy { it.cost }.take(3)
+                .toMutableList()
+        }
+    }
+    val finals = bestAt[word.length]
+        .filter { it.text.isNotBlank() }
+        .sortedBy { it.cost }
+    if (finals.isEmpty()) return word
+    val best = finals.first()
+    // 구간 비용 0으로 나눠지는 말은 제대로 친 말입니다.
+    if (!best.edited || best.cost == 0.0) return word
+    if (best.text.replace(" ", "") == word) return word
+    val threshold = 1.0 + word.length * 0.55
+    if (best.cost > threshold) return word
+    val second = finals.getOrNull(1)
+    if (second != null && second.cost - best.cost < 0.25) return word
+    return best.text.trim()
 }
 
 /**

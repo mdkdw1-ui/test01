@@ -121,6 +121,8 @@ class SimpleImeService : InputMethodService() {
 
     override fun onCreate() {
         super.onCreate()
+        // 구간 교정 색인은 배경에서 미리 만들어 확정 순간을 늦추지 않습니다.
+        Thread { TypoCorrector.warmUpSegmentedCorrection() }.start()
         // 복사할 때마다 기록에 쌓습니다. 키보드를 열 때 한 번만
         // 읽으면 두 번째 복사가 기록에 안 남습니다.
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager

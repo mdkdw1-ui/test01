@@ -4540,4 +4540,72 @@ class TypoCorrectorTest {
             )
         )
     }
+
+    @Test
+    fun conversationTypos228() {
+        // 2026-12-30 대화 오타입니다. ㅜ가 스페이스 대신
+        // 눌리고, 낱자 자모가 섞이고, 단어가 붙은 경우를
+        // 구간 교정으로 나눠 고칩니다. 제대로 친 문장은
+        // 그대로 둡니다.
+        TypoCorrector.warmUpSegmentedCorrection()
+        fun pressesOf(word: String): List<String> {
+            val out = mutableListOf<String>()
+            val doubleVowel = mapOf(
+                "ㅑ" to "ㅏ", "ㅕ" to "ㅓ", "ㅛ" to "ㅗ",
+                "ㅠ" to "ㅜ", "ㅒ" to "ㅐ", "ㅖ" to "ㅔ"
+            )
+            val doubleCons = mapOf(
+                "ㄲ" to "ㄱ", "ㄸ" to "ㄷ", "ㅃ" to "ㅂ",
+                "ㅆ" to "ㅅ", "ㅉ" to "ㅈ"
+            )
+            for (ch in word) {
+                val dec = HangulComposer.decompose(ch)
+                if (dec == null) {
+                    out.add(ch.toString())
+                    continue
+                }
+                for (part in listOf(dec.first, dec.second, dec.third)) {
+                    if (part.isEmpty()) continue
+                    when {
+                        doubleVowel.containsKey(part) -> {
+                            out.add(doubleVowel[part]!!)
+                            out.add(doubleVowel[part]!!)
+                        }
+                        doubleCons.containsKey(part) -> {
+                            out.add(doubleCons[part]!!)
+                            out.add(doubleCons[part]!!)
+                        }
+                        else -> out.add(part)
+                    }
+                }
+            }
+            return out
+        }
+        fun correct(word: String): String =
+            TypoCorrector.correctWithPresses(
+                word, pressesOf(word), autoOnly = true, final = true
+            )
+        assertEquals("여기서 오타 쳐도", correct("여기서ㅜ오타ㅜ쳐도"))
+        assertEquals("다 알아먹잖아", correct("따구알아먹잔ㄹ아"))
+        assertEquals("그런식으로", correct("그런식로"))
+        assertEquals("고쳐줬으면 한다고", correct("고처즈ㅓㅆ며누한다고"))
+        assertEquals("알아먹는걸로", correct("알아넉느누걸로"))
+        assertEquals("학교로", correct("학교으로"))
+        // 제대로 친 문장은 바꾸지 않습니다.
+        assertEquals("이것도", correct("이것도"))
+        assertEquals("넌", correct("넌"))
+        assertEquals("알아먹잖아", correct("알아먹잖아"))
+        assertEquals("키보드에서도", correct("키보드에서도"))
+        assertEquals("그", correct("그"))
+        assertEquals("고쳐줘", correct("고쳐줘"))
+        assertEquals("여기서", correct("여기서"))
+        assertEquals("오타", correct("오타"))
+        assertEquals("쳐도", correct("쳐도"))
+        assertEquals("다", correct("다"))
+        assertEquals("고쳐줬으면", correct("고쳐줬으면"))
+        assertEquals("한다고", correct("한다고"))
+        assertEquals("알아먹는걸로", correct("알아먹는걸로"))
+        assertEquals("수정확인", correct("수정확인"))
+        assertEquals("여행동영상", correct("여행동영상"))
+    }
 }
