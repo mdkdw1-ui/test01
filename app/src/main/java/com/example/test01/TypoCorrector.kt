@@ -1314,7 +1314,7 @@ fun correctWithPresses(
             return straySplit
         }
     }
-    if (autoOnly && final && word.length >= 7 &&
+    if (autoOnly && final && word.length in 7..10 &&
         word.count { it in setOf('ㅜ', 'ㅡ', 'ㅠ', 'ㅢ') } != 1
     ) {
         var segmentedLong = segmentedLongCorrection(
