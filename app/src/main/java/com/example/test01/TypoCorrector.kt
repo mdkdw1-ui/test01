@@ -1317,9 +1317,16 @@ fun correctWithPresses(
     if (autoOnly && final && word.length >= 7 &&
         word.count { it in setOf('ㅜ', 'ㅡ', 'ㅠ', 'ㅢ') } != 1
     ) {
-        val segmentedLong = segmentedLongCorrection(
+        var segmentedLong = segmentedLongCorrection(
             word, System.currentTimeMillis() + 40
         )
+        if (segmentedLong == word) {
+            // 마감에 걸려 포기한 경우 구간 캐시가 일부 채워져
+            // 두 번째 시도는 빠릅니다.
+            segmentedLong = segmentedLongCorrection(
+                word, System.currentTimeMillis() + 40
+            )
+        }
         if (segmentedLong != word) return segmentedLong
     }
     // 확정 순간에만, 백스페이스를 누르려다 근처 모음을
