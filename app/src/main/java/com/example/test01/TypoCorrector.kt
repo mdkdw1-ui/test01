@@ -16,12 +16,6 @@ private val enDict: Set<String> = setOf(
 )
 
 private val koReplacements: List<Pair<String, String>> = listOf(
-// v2.30: 2027-01-01 실제 대화 오타 — ㅡ 대신 옆 구두점 "."가
-// 찍히거나(ㅌ.ㄱ·운행시간ㅇ.ㄴ?), ㅜ 대신 ㅡ를 누른 자모(리브ㅜ),
-// 흔한 구두점/자모 치환(알려쥬)입니다.
-"ㅌ.ㄱ" to "특가", "알려쥬" to "알려줘", "해쥬" to "해줘",
-"채소화면" to "최소화면", "반역율" to "번역률",
-"샆은건" to "싶은건", "샆은" to "싶은", "샆다" to "싶다", "샆어" to "싶어",
 "한ㅂㄴ" to "한번",
 "필오ㅗ하머ㅓㄴ" to "필요하면", "전체허ㅏ머ㅓㄴ" to "전체화면", "부분화머ㅓㄴ" to "부분화면", "번어ㅓㄱ" to "번역", "허ㅏ머ㅓㄴ" to "화면", "하머ㅓㄴ" to "하면", "클리뽀드" to "클립보드", "붙어ㅓ넣기" to "붙여넣기", "고ㅗ정" to "고정", "벼루ㅗ" to "별로", "브뤄" to "블러", "운래" to "원래", "찍힐" to "찍힐", "눌리는거" to "눌리는 거", "해달라고" to "해달라고", "올라가버렸네" to "올라가 버렸네", "안물어보고" to "안 물어보고", "물어보자" to "물어보자", "추천단어" to "추천 단어", "다음단어" to "다음 단어", "맞춤법오타" to "맞춤법 오타", "단모음" to "단모음", "단자음" to "단자음", "자동수정" to "자동 수정", "자동교정" to "자동 교정", "엊ㄱ나" to "없나", "마치머ㅛ" to "마침표", "마치머표" to "마침표", "마침머" to "마침표",
 "운래" to "원래", "보여쥬" to "보여줘", "춫ㄴ" to "추천", "됬" to "됐", "됍" to "됨", "됬다" to "됐다", "됬어" to "됐어",
@@ -568,13 +562,7 @@ private val koDict: Set<String> by lazy {
         // 넣습니다. 이거·저거는 사전 부품으로 넣으면
         // 이거루다 -> 이거듣다처럼 제대로 친 말이 바뀌어
         // wholeOnlyProtectedWords에 둡니다.
-        "점", "어떤",
-        // v2.30: 2027-01-01 실제 대화 오타의 목표 말입니다.
-        // 치험단 -> 체험단(ㅣ↔ㅔ 옆 모음 교환), 기즌 -> 기준
-        // (ㅡ↔ㅜ 교환), 리브ㅜ -> 리뷰(ㅡ+ㅜ -> ㅠ 합치기),
-        // ㅌ.ㄱ -> 특가(구두점 ㅡ 대체)의 후보이자 제대로 친
-        // 말 보호용입니다.
-        "체험단", "기준", "리뷰", "특가"
+        "점", "어떤"
         // 정도는 사전 부품으로 넣으면 들릴정도 ->
         // 들리정도가 돼 exactProtectedWords에 둡니다.
     ))
@@ -651,17 +639,7 @@ private val wholeOnlyProtectedWords = setOf(
     "이거", "저거",
     // 즐겨줘는 줄여줘와 짝인 활용형입니다. 통째로 보호하지
     // 않으면 즐겨줘가·즐겨줘로가 즐겨주고로 바뀝니다.
-    "즐겨줘",
-    // v2.30: ㅜ·ㅡ가 정상적으로 들어간 흔한 말이 사전에 없어
-    // 자동 교정(generalFinalCorrection 등)에 바뀌던 것을 막습니다.
-    // 2027-01-01 검사에서 가수 -> 가스, 교수 -> 기호수,
-    // 마무리 -> 만우리로 바뀌었습니다. 구축·누구·하루·모두·
-    // 수박·나무·그냥·오늘·우유·이유·자주·메뉴도 함께 보호해
-    // 어떤 경로로도 두 단어로 쪼개지거나 바뀌지 않게 합니다.
-    "가수", "교수", "마무리", "구축", "누구", "하루", "모두",
-    "수박", "나무", "그냥", "오늘", "우유", "이유", "자주", "메뉴",
-    // 2027-01-01 검사에서 일반 교정에 바뀌던 흔한 정상어입니다.
-    "정확", "정확하게", "너무나", "나누다", "이후", "하루하루", "제가", "아무"
+    "즐겨줘"
 )
 
 // 흔한 말이지만 사전(koDict)에 넣으면 자동 교정 후보가 돼
@@ -914,23 +892,36 @@ fun correctWholeTextLocal(text: String): String {
  * 같은 규칙으로 고칩니다. 제대로 친 토큰은 그대로 둡니다.
  */
 private fun correctTokenLocal(core: String): String {
+    if (core.isEmpty()) return core
     val basic = correct(core, fuzzyEnglish = false)
     if (basic != core) return basic
-    if (core.isEmpty()) return core
+    if (!isWeird(core) && isCommonKnownWord(core)) return core
     if (isWeird(core)) {
         val split = strayJamoSplitCorrection(core)
-        if (split != core) return split
+        if (split != core) return correctSpacedParts(split)
         val punctRepair = weirdPunctVowelRepair(core)
         if (punctRepair != core) return punctRepair
     }
     val merged = mergedSpaceVowelSplitCorrection(core)
-    if (merged != core) return merged
+    if (merged != core) return correctSpacedParts(merged)
     val presses = HangulComposer.pressesFor(core)
     val mieum = missingMieumBatchimCorrection(core, presses)
     if (mieum != core) return mieum
     val structural = structuralMergedSpaceSplit(core)
-    if (structural != core) return structural
+    if (structural != core) return correctSpacedParts(structural)
+    // v2.31: 일반 오타 엔진으로 단어 하나를 고칩니다.
+    // 예: 확인하고ㅡ알려쥬 -> 확인하고 알려줘 (나뉜 뒷말에 엔진 적용)
+    generalEngineCorrection(core, presses)?.let { return it }
     return core
+}
+
+/** 나뉜 결과의 각 말에도 같은 교정을 다시 적용합니다. */
+private fun correctSpacedParts(text: String): String {
+    if (!text.contains(' ')) return text
+    return text.split(' ').joinToString(" ") { part ->
+        if (part.isEmpty() || part in protectedValidWords) part
+        else correctTokenLocal(part)
+    }
 }
 
 private fun composePresses(presses: List<String>): String {
@@ -1311,6 +1302,10 @@ fun correctWithPresses(
     // 교정 직후 백스페이스·되돌리기로 거부한 단어는 다시
     // 자동 교정하지 않습니다. 추천 줄에서도 원래 말만 둡니다.
     if (CorrectionGuard.isBlocked(word)) return word
+    // v2.31: 사전·빈도 목록에 이미 있는 흔한 정상어는 어떤 경로로도
+    // 바꾸지 않습니다. v2.30에서 낱말별 보호 목록으로 막았던 과교정을
+    // 일반 규칙(사전+WordFrequency+형태 규칙)으로 막습니다.
+    if (korean && !isWeird(word) && isCommonKnownWord(word)) return word
     if (!korean) {
         // 영문 모드에서는 한글 자모 규칙을 타지 않습니다.
         // 추천 줄에서는 영타 변환 후보를 1순위로, 그다음
@@ -1320,10 +1315,12 @@ fun correctWithPresses(
             layoutSuggestion(word)?.let { return it }
             val basic = correct(word)
             if (basic != word) return basic
-            // v2.30: 영문 인접 키 오타 추천입니다. 예: cfv -> cgv
+            // v2.31: QWERTY 인접 키 거리 + 영어 빈도 목록으로 영문 오타를
+            // 추천합니다. 예: githib -> github, dowbload -> download
             englishNeighborSuggestion(word)?.let { return it }
         }
-        // v2.30: 자동 경로에서도 유일한 영문 약어 후보만 보수적으로 고칩니다.
+        // 자동 경로에서도 유일하게 좁혀지는 영문 오타만 보수적으로 고칩니다.
+        // 예: cfv -> cgv
         englishNeighborSuggestion(word)?.let { return it }
         if (touches != null) {
             return touchNeighborCorrection(
@@ -1377,7 +1374,7 @@ fun correctWithPresses(
     ) {
         val straySplit = strayJamoSplitCorrection(word)
         if (straySplit != word && !isWeird(straySplit)) {
-            return straySplit
+            return correctSpacedParts(straySplit)
         }
     }
     if (autoOnly && final && word.length in 7..10 &&
@@ -1513,6 +1510,9 @@ fun correctWithPresses(
                 structuralSuggestion
             }
         }
+        // v2.31: 일반 오타 엔진 후보입니다. 예: 오라간 -> 올라간,
+        // 소푼 -> 소품, 채소화면 -> 최소화면, 커뉴니티 -> 커뮤니티
+        generalEngineSuggestion(word, presses)?.let { return it }
     } else if (isWeird(word)) {
         // 확정 순간에만, 낱자 하나가 두 말 사이에 낀 경우를
         // 낱자 다시 합치기보다 먼저 봅니다. 예: 확인ㅡ수정
@@ -1522,7 +1522,7 @@ fun correctWithPresses(
         // 조건은 strayJamoSplitCorrection에 좁혀 뒀습니다.
         if (final) {
             val split = strayJamoSplitCorrection(word)
-            if (split != word) return split
+            if (split != word) return correctSpacedParts(split)
         }
         val normalized = normalizeJamo(word)
         if (normalized != word && !isWeird(normalized)) return normalized
@@ -2103,6 +2103,10 @@ fun correctWithPresses(
             // 구조로 스페이스 오타를 나눕니다. 예: 좀저누백석 -> 좀전 백석
             val structuralMerged = structuralMergedSpaceSplit(word)
             if (structuralMerged != word) return structuralMerged
+            // v2.31: 일반 오타 엔진(인접 키·모음 교환·받침 삽입·삭제)이
+            // 유일하게 좁혀진 후보를 냅니다. 예: 치험단 -> 체험단,
+            // 기즌 -> 기준, 알려쥬 -> 알려줘, 샆은건 -> 싶은건
+            generalEngineCorrection(word, presses)?.let { return it }
             // 일반 교정 후보가 없을 때만 끝 낱자를 떼어 냅니다.
             // 예: 사전에 없는 말 뒤에 낱자가 붙은 경우
             trailingJamoTrimmed(normalizeJamo(word))?.let { return it }
@@ -2141,12 +2145,18 @@ private fun isPureHangul(text: String): Boolean =
  * v2.30: 낱자가 섞인 입력에서 ㅡ 키 대신 옆에 있는 구두점 "."가
  * 찍힌 것을 ㅡ로 되돌립니다. 예: 운행시간ㅇ.ㄴ? -> 운행시간은?,
  * ㅇ.ㄴ -> 은. 구두점이 섞인 깨진 입력에만 쓰고, 정상 문장은
- * 건드리지 않습니다. 정확한 약어(ㅌ.ㄱ -> 특가)는 koReplacements가
- * 먼저 처리합니다.
+ * 건드리지 않습니다.
+ * v2.31: 점으로 이어 친 초성 약어(ㅌ.ㄱ)는 먼저 일반 사전 확장
+ * 규칙(GeneralTypoEngine.abbreviateInitials)으로 펼칩니다.
  */
 private fun weirdPunctVowelRepair(word: String): String {
     if (!word.contains('.')) return word
     if (!isWeird(word)) return word
+    // v2.31: 점(.)으로 이어 친 초성 약어를 사전에서 펼칩니다.
+    // 예: ㅌ.ㄱ -> 특가 (점을 ㅡ로 되돌린 '특'으로 시작하고 이어지는
+    // 자음이 다음 음절 초성과 맞는 낱말을 사전에서 찾습니다)
+    GeneralTypoEngine.abbreviateInitials(word, engineAbbrevVocabulary)
+        ?.let { return it }
     val replaced = word.replace('.', 'ㅡ')
     val normalized = normalizeJamo(replaced)
     if (normalized != word && !isWeird(normalized)) return normalized
@@ -2156,6 +2166,9 @@ private fun weirdPunctVowelRepair(word: String): String {
 /**
  * v2.30: 받침 ㅁ이 빠진 입력을 고칩니다. 예: 거색해서 -> 검색해서
  * (ㅓ 다음 ㅅ 자리에 ㅁ이 더 있어야 하는데 빠짐).
+ * v2.31: 같은 받침 삽입 규칙을 일반 엔진(GeneralTypoEngine)이
+ * ㅁ·ㄴ·ㅇ·ㄹ과 모음 삽입까지 넓혀 처리합니다. 이 함수는 확정
+ * 순간에 ㅁ 받침만 빠르게 먼저 보는 좁은 경로로 남깁니다.
  *
  * 모음 뒤 자음 자리에 ㅁ을 하나 끼워 넣은 후보가 사전 말·
  * 활용형·조사 형태로 인정되고 하나로 좁혀질 때만 바꿉니다.
@@ -2276,6 +2289,7 @@ private fun strayJamoSplitCorrection(word: String): String {
             val candidate = word.dropLast(2) + merged
             if (!isWeird(candidate) &&
                 (candidate in koDict || isStronglyRecognized(candidate) ||
+                    candidate in GeneralTypoEngine.lexicon ||
                     isEndingForm(candidate))
             ) {
                 return candidate
@@ -2559,9 +2573,8 @@ private fun correctStrayPartCorrection(
     ) {
         return part
     }
-    // v2.30: 구두점이 섞인 자모 입력이나 흔한 구두점 오타는
-    // 사전 교정보다 먼저 정확한 치환을 적용합니다.
-    // 예: 알려쥬 -> 알려줘, ㅌ.ㄱ -> 특가
+    // v2.30: 구두점이 섞인 자모 입력은 사전 교정보다 먼저
+    // 치환표·구두점 복원을 봅니다.
     koReplacementMap[part]?.let { right ->
         if (right != part && !right.contains(' ') && !isWeird(right)) {
             return right
@@ -5530,59 +5543,94 @@ fun layoutSuggestion(word: String): String? {
 }
 
 /**
- * v2.30: 영문 약어·브랜드 이름의 QWERTY 인접 키 오타를 추천합니다.
- * cfv -> cgv (f와 g가 나란히 붙음), githib -> github, dowbload -> download처럼
- * 한 자리만 옆 키로 잘못 눌러 이미 아는 영문 이름이 하나로 좁혀질 때만
- * 돌려줍니다. 일반 영단어 오교정은 하지 않습니다.
+ * v2.31: 영문 오타는 브랜드 이름 목록을 외우는 대신, QWERTY 물리 인접 키
+ * 거리와 영어 빈도 목록(EnglishFrequency, FrequencyWords MIT 상위 10,000)
+ * 점수로 고릅니다.
+ *
+ * 이미 아는 영단어(enDict·EnglishFrequency)와 아래 고유명사 목록에 있는
+ * 말은 절대 바꾸지 않습니다. 고유명사 목록은 빈도 목록에 없는 브랜드명만
+ * 남긴 최소 데이터입니다(17개 -> 9개).
  */
-private val enNeighborWords: Set<String> = setOf(
-    "cgv", "github", "youtube", "google", "naver", "kakao", "gmail",
-    "download", "upload", "update", "iphone", "galaxy", "tesla",
-    "chrome", "windows", "notion", "slack"
+private val englishProperNouns: Set<String> = setOf(
+    "cgv", "github", "naver", "kakao", "gmail",
+    "upload", "iphone", "tesla", "chrome"
 )
 
 private val qwertyRows = listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
 
-private fun enKeyboardNeighbors(ch: Char): List<Char> {
-    var row = -1
-    var col = -1
+private fun enKeyPosition(ch: Char): Pair<Int, Int>? {
     for (r in qwertyRows.indices) {
         val c = qwertyRows[r].indexOf(ch)
-        if (c >= 0) {
-            row = r
-            col = c
-            break
-        }
+        if (c >= 0) return r to c
     }
-    if (row < 0) return emptyList()
-    val out = ArrayList<Char>(6)
+    return null
+}
+
+/** QWERTY에서 물리적으로 붙은 이웃 키입니다(같은 줄 옆·위아래 줄 대각). */
+private fun enKeyboardNeighbors(ch: Char): List<Pair<Char, Double>> {
+    val pos = enKeyPosition(ch) ?: return emptyList()
+    val row = pos.first
+    val col = pos.second
+    val out = ArrayList<Pair<Char, Double>>(6)
     for (r in maxOf(0, row - 1)..minOf(qwertyRows.lastIndex, row + 1)) {
         val line = qwertyRows[r]
         for (c in col - 1..col + 1) {
             if (r == row && c == col) continue
-            if (c in line.indices) out.add(line[c])
+            if (c !in line.indices) continue
+            val cost = if (r == row) 0.35 else 0.45
+            out.add(line[c] to cost)
         }
     }
     return out
 }
 
+private fun englishKnownWord(word: String): Boolean =
+    word in enDict || EnglishFrequency.isKnown(word) ||
+        word in englishProperNouns
+
+private fun englishRank(word: String): Int {
+    val direct = EnglishFrequency.rank(word)
+    if (direct != EnglishFrequency.UNKNOWN) return direct
+    return if (word in englishProperNouns || word in enDict) 5000 else EnglishFrequency.UNKNOWN
+}
+
 private fun englishNeighborSuggestion(word: String): String? {
-    if (word.length < 2 || word.length > 16) return null
+    if (word.length < 3 || word.length > 16) return null
     if (!word.all { it in 'a'..'z' }) return null
-    if (word in enNeighborWords) return null
-    if (word in enDict) return null
+    if (englishKnownWord(word)) return null
     if (CorrectionGuard.isBlocked(word)) return null
-    val found = LinkedHashSet<String>()
+    // 자리마다 QWERTY 이웃 키로 바꾼 후보를 모아, 아는 영단어인 것만
+    // 남기고 (키 거리, 빈도 순위)로 정렬합니다.
+    val found = LinkedHashMap<String, Double>()
     for (i in word.indices) {
-        for (neighbor in enKeyboardNeighbors(word[i])) {
+        for ((neighbor, cost) in enKeyboardNeighbors(word[i])) {
             val candidate = word.substring(0, i) + neighbor +
                 word.substring(i + 1)
-            if (candidate != word && candidate in enNeighborWords) {
-                found.add(candidate)
-            }
+            if (candidate == word) continue
+            if (!englishKnownWord(candidate)) continue
+            val old = found[candidate]
+            if (old == null || cost < old) found[candidate] = cost
         }
     }
-    return if (found.size == 1) found.first() else null
+    if (found.isEmpty()) return null
+    val sorted = found.entries.sortedWith(
+        compareBy(
+            { it.value },
+            { englishRank(it.key) },
+            { it.key.length },
+            { it.key }
+        )
+    )
+    val best = sorted.first()
+    val second = sorted.getOrNull(1)
+    // 같은 키 거리에 더 흔한 후보가 있으면 답을 좁힐 수 없어 권하지 않습니다.
+    if (second != null && second.value <= best.value + 1e-9 &&
+        englishRank(second.key) < englishRank(best.key)
+    ) {
+        return null
+    }
+    if (second != null && second.value < best.value) return null
+    return best.key
 }
 
 /** 제대로 친 말로 인정하는지 봅니다. (OOV 판별 앞단) */
@@ -5591,6 +5639,7 @@ private fun isRecognizedWord(word: String): Boolean =
         word in exactProtectedWords ||
         word in wholeOnlyProtectedWords ||
         word in suggestionOnlyWords ||
+        word in GeneralTypoEngine.lexicon ||
         isSegmentedDictWord(word) || isParticleSegmentedWord(word) ||
         isOneSyllableParticleForm(word) || isNeunjiDeunjiForm(word) ||
         isRiEndingForm(word) || isEndingForm(word)
@@ -5947,4 +5996,350 @@ fun oovAutoCorrection(
     return first.word
 }
 
+
+// =====================================================================
+// v2.31 일반 오타 교정 엔진 연결
+// 특정 낱말 1:1 치환표 대신, 누른 키의 인접 관계(KeyGeometry)와
+// 모음·받침 편집 규칙으로 후보를 만들고 사전(koDict·WordFrequency·
+// OovDictionary·일반 어휘)과 형태 규칙으로 확인합니다.
+// =====================================================================
+
+/** 점(.) 초성 약어(ㅌ.ㄱ)를 펼칠 때 보는 낱말 목록입니다. */
+private val engineAbbrevVocabulary: Set<String> by lazy {
+    koDict + exactProtectedWords + wholeOnlyProtectedWords +
+        suggestionOnlyWords + GeneralTypoEngine.lexicon +
+        OovDictionary.words + userDictionary
+}
+
+/**
+ * 일반 엔진이 목표 낱말로 인정하는 "단단한" 후보인지 봅니다.
+ * 통째 사전 말·활용형·조사 붙은 꼴·어미 붙은 꼴입니다. 자동 교정은
+ * 이 등급만 씁니다.
+ */
+private fun engineStrongTarget(candidate: String): Boolean {
+    if (candidate in koDict || candidate in GeneralTypoEngine.lexicon ||
+        candidate in exactProtectedWords || candidate in wholeOnlyProtectedWords ||
+        candidate in suggestionOnlyWords || candidate in OovDictionary.words ||
+        candidate in userDictionary || candidate in commonVerbForms ||
+        WordFrequency.isKnown(candidate)
+    ) {
+        return true
+    }
+    if (isEndingForm(candidate) || isCompoundEndingCandidate(candidate) ||
+        hasCorrectParticleForm(candidate) || isSegmentedDictWord(candidate) ||
+        isParticleSegmentedWord(candidate) || isNeunjiDeunjiForm(candidate) ||
+        isOneSyllableParticleForm(candidate) || isRiEndingForm(candidate) ||
+        isSuggestionRecognized(candidate)
+    ) {
+        return true
+    }
+    return engineAffixed(candidate) || engineInflected(candidate)
+}
+
+/**
+ * 자동 교정에 쓸 수 있는 "단단한" 후보입니다. 추천 전용 말
+ * (suggestionOnlyWords)·빈도 목록에만 있는 말·두 사전 말의 합성일
+ * 뿐인 후보·형태만 맞는 합성은 뺍니다. 예: 가줘 -> 가져(빈도 목록에만
+ * 있는 말)나 숙소 -> 수고(수+고 합성)는 자동으로 바꾸지 않습니다.
+ */
+private fun engineAutoStrong(candidate: String): Boolean {
+    if (candidate in suggestionOnlyWords) return false
+    for (stem in suggestionOnlyWords) {
+        if (candidate.length > stem.length && candidate.startsWith(stem)) return false
+    }
+    if (candidate in koDict || candidate in GeneralTypoEngine.lexicon ||
+        candidate in exactProtectedWords || candidate in wholeOnlyProtectedWords ||
+        candidate in OovDictionary.words || candidate in userDictionary ||
+        candidate in commonVerbForms
+    ) {
+        return true
+    }
+    if (isEndingForm(candidate) || isCompoundEndingCandidate(candidate) ||
+        hasCorrectParticleForm(candidate) || isParticleSegmentedWord(candidate) ||
+        isNeunjiDeunjiForm(candidate) || isOneSyllableParticleForm(candidate) ||
+        isRiEndingForm(candidate)
+    ) {
+        return true
+    }
+    return engineAffixed(candidate) || engineInflected(candidate)
+}
+
+/** 일반 엔진이 목표 낱말로 인정하는지 봅니다. (추천에서는 두 단어 합성도 허용) */
+private fun engineIsTarget(candidate: String): Boolean {
+    return engineStrongTarget(candidate) || engineSegmented(candidate)
+}
+
+/** 뒤에 조사·어미가 붙은 꼴인지 봅니다. 예: 싶은+건, 아무+에게도 */
+private fun engineAffixed(candidate: String): Boolean {
+    if (candidate.length < 2) return false
+    for (i in 1 until candidate.length) {
+        val left = candidate.substring(0, i)
+        val right = candidate.substring(i)
+        if (!engineKnownPart(left)) continue
+        if (right in engineSuffixes && left.length >= 2) return true
+        if (right in particles && left.length >= 2) return true
+        if (right in commonEndings && left.length >= 2) return true
+        if (left in commonStemForms && right in commonEndings) return true
+    }
+    return false
+}
+
+/** 조사가 어간 받침과 맞는 꼴인지 봅니다. 예: 아무에게도, 우유가, 학교로 */
+private val engineParticleSuffixes = listOf(
+    "에게서", "한테서", "에게도", "에게만", "에게는", "에게",
+    "에서도", "에서만", "에서는", "에서",
+    "으로도", "으로만", "으로는", "으로",
+    "부터는", "까지는", "처럼은", "보다는", "한테도", "한테",
+    "부터", "까지", "처럼", "보다", "에도", "에만", "에는",
+    "도", "만", "은", "는", "이", "가", "을", "를", "의", "에", "로", "와", "과", "랑"
+)
+
+private fun engineParticleFormValid(stem: String, suffix: String): Boolean {
+    if (stem.isEmpty()) return false
+    val dec = HangulComposer.decompose(stem.last()) ?: return false
+    val hasBatchim = dec.third.isNotEmpty()
+    return when (suffix) {
+        "이", "은", "을", "과" -> hasBatchim
+        "가", "는", "를", "와" -> !hasBatchim
+        "로" -> !hasBatchim || dec.third == "ㄹ"
+        "으로" -> hasBatchim && dec.third != "ㄹ"
+        "으로도", "으로만", "으로는" -> hasBatchim && dec.third != "ㄹ"
+        else -> true
+    }
+}
+
+/** 정상어 보호에만 쓰는 좁은 조사·어미 확인입니다. (수저아·플레이수처럼 아직 고칠 말은 빼려고 좁힙니다) */
+private fun engineProtectAffixed(word: String): Boolean {
+    if (word.length < 3) return false
+    for (i in 1 until word.length) {
+        val left = word.substring(0, i)
+        val right = word.substring(i)
+        if (!engineKnownPart(left)) continue
+        if (right in engineParticleSuffixes) {
+            if (engineParticleFormValid(left, right)) return true
+            // 조사가 어간 받침과 맞지 않으면(학교으로) 보호하지 않고
+            // 기존 조사 교정(학교로)에 맡깁니다.
+            continue
+        }
+        if (left in wholeOnlyProtectedWords || left in exactProtectedWords) {
+            if (right in engineSuffixes || right in commonEndings) return true
+        }
+        if (right.length >= 2 && right in engineSuffixes) return true
+        if (right.length >= 2 && right in commonEndings) return true
+    }
+    return false
+}
+
+/**
+ * 후보 정렬 등급입니다.
+ * 0 = 통째 사전 말(koDict·일반 어휘·빈도 목록·활용형 사전)
+ * 1 = 어미·조사·활용형태로 인정되는 말
+ * 2 = 두 사전 말의 합성일 뿐인 말
+ */
+private fun engineTier(candidate: String): Int {
+    if (candidate in koDict || candidate in GeneralTypoEngine.lexicon ||
+        candidate in exactProtectedWords || candidate in wholeOnlyProtectedWords ||
+        candidate in suggestionOnlyWords || candidate in OovDictionary.words ||
+        candidate in userDictionary || candidate in commonVerbForms ||
+        WordFrequency.isKnown(candidate)
+    ) {
+        return 0
+    }
+    if (engineStrongTarget(candidate)) return 1
+    return 2
+}
+
+/** 사전 말·일반 어휘·빈도 목록에 있는 부분인지 봅니다. */
+private fun engineKnownPart(part: String): Boolean =
+    part in koDict || part in GeneralTypoEngine.lexicon ||
+        part in OovDictionary.words || part in exactProtectedWords ||
+        part in wholeOnlyProtectedWords || WordFrequency.isKnown(part)
+
+/** 흔히 붙는 조사·어미입니다. (일반 엔진 후보 확인용) */
+private val engineSuffixes = setOf(
+    "은", "는", "을", "를", "이", "가", "의", "도", "에", "만", "로",
+    "와", "과", "랑", "건", "거", "게", "게요", "거야", "요", "지",
+    "고", "면", "서", "다", "던", "죠", "네", "군", "자", "야", "어", "아",
+    "에서", "에서도", "에게", "에게도", "에게는", "에서는", "으로", "으로도",
+    "으로는", "에도", "에만", "에는", "부터", "까지", "처럼", "보다",
+    "한테", "한테도", "입니다", "이에요", "예요", "거예요", "거든", "는데"
+)
+
+/**
+ * 사전 부분 두 개가 이어진 말인지 봅니다. 예: 최소+화면,
+ * 싶은+건(빈도 목록의 싶은 + 어미 건).
+ */
+private fun engineSegmented(candidate: String): Boolean {
+    if (candidate.length < 2) return false
+    for (i in 1 until candidate.length) {
+        val left = candidate.substring(0, i)
+        val right = candidate.substring(i)
+        if (engineKnownPart(left) && engineKnownPart(right)) return true
+    }
+    return false
+}
+
+/**
+ * 사전 어간의 활용형인지 봅니다. 예: 올라가(빈도)+ㄴ -> 올라간,
+ * 올라가+는 -> 올라가는, 올라가+다 -> 올라가다
+ */
+private fun engineInflected(candidate: String): Boolean {
+    if (candidate.length < 3) return false
+    if (candidate.endsWith("다")) {
+        val stem = candidate.dropLast(1)
+        if (stem.length >= 2 && engineKnownPart(stem)) return true
+    }
+    // 받침 ㄴ·ㄹ 관형사형: 어간 마지막 음절에 받침만 붙은 꼴.
+    val last = HangulComposer.decompose(candidate.last()) ?: return false
+    if (last.third == "ㄴ" || last.third == "ㄹ") {
+        val bare = HangulComposer.compose(last.first, last.second)
+        val stem = candidate.dropLast(1) + bare
+        if (stem.length >= 2 && engineKnownPart(stem)) return true
+    }
+    return false
+}
+
+/** 후보 정렬에 쓰는 빈도 순위입니다. 목록에 없으면 맨 뒤로 갑니다. */
+private fun engineRank(word: String): Int {
+    val direct = WordFrequency.rank(word)
+    if (direct != WordFrequency.UNKNOWN) return direct
+    var best = WordFrequency.UNKNOWN
+    for (i in 1 until word.length) {
+        val left = word.substring(0, i)
+        if (engineKnownPart(left)) {
+            best = minOf(best, WordFrequency.rank(left))
+        }
+    }
+    return best
+}
+
+/**
+ * 확정 순간 자동 교정입니다. 기존 보수 규칙을 따라 모음 교환·받침
+ * ㅁ/ㅇ 삽입·키 삭제처럼 이미 자동 허용하던 연산이면서, 비슷한 비용의
+ * 다른 후보가 없고 비용이 0.95 이하일 때만 바꿉니다.
+ */
+private fun legacyProtectedForEngine(word: String): Boolean =
+    isSegmentedDictWord(word) || isParticleSegmentedWord(word) ||
+        isOneSyllableParticleForm(word) || isNeunjiDeunjiForm(word) ||
+        isRiEndingForm(word) || isEndingForm(word) ||
+        isSuggestionRecognized(word) || isWholeOnlyParticleForm(word) ||
+        isCompoundEndingCandidate(word) || (word != "할수" && word in commonForms)
+
+private fun generalEngineCorrection(
+    word: String,
+    presses: List<String>
+): String? {
+    if (word.isEmpty() || word.any { it.isDigit() }) return null
+    if (presses.size < 2 || presses.size > 14) return null
+    // 기존 확정 보호 검사가 지키던 정상어(수장·서비·한두·칼라)는
+    // 엔진 자동 교정에서도 건드리지 않습니다.
+    if (legacyProtectedForEngine(word)) return null
+    val matches = GeneralTypoEngine.findMatches(
+        word, presses, maxCost = 0.95,
+        deadlineMs = System.currentTimeMillis() + 15,
+        isTarget = { engineIsTarget(it) },
+        rankOf = { engineRank(it) },
+        tierOf = { engineTier(it) },
+        narrowAutoOnly = word.length < 3
+    )
+    if (matches.isEmpty()) return null
+    val strong = matches.filter { engineAutoStrong(it.word) }
+    if (strong.isEmpty()) return null
+    val best = matches.filter {
+        it.autoEligible && !it.risky && engineAutoStrong(it.word)
+    }.minWithOrNull(
+        compareBy({ it.cost }, { engineTier(it.word) }, { engineRank(it.word) }, { it.word })
+    ) ?: return null
+    if (best.cost > 0.95) return null
+    val rival = strong.firstOrNull { it.word != best.word }
+    if (rival != null && rival.cost < best.cost + 0.25) return null
+    return best.word
+}
+
+/** 추천 줄 후보입니다. 비용이 낮고 빈도가 높은 1순위 후보를 보여줍니다. */
+private fun generalEngineSuggestion(
+    word: String,
+    presses: List<String>
+): String? {
+    if (word.isEmpty() || word.any { it.isDigit() }) return null
+    if (presses.size < 2 || presses.size > 14) return null
+    // 추천 전용 말(멘트·바꿀…)이 이미 제대로 된 형태면 더 제안하지 않습니다.
+    if (isSuggestionRecognized(word) && word !in koDict) {
+        for (stem in suggestionOnlyWords) {
+            if (word.startsWith(stem)) return null
+        }
+    }
+    val matches = GeneralTypoEngine.findMatches(
+        word, presses, maxCost = 1.0,
+        deadlineMs = System.currentTimeMillis() + 35,
+        isTarget = { engineIsTarget(it) },
+        rankOf = { engineRank(it) },
+        tierOf = { engineTier(it) }
+    )
+    val strong = matches.filter { !it.risky && engineStrongTarget(it.word) }
+    if (strong.isEmpty()) return null
+    val minCost = strong.minOf { it.cost }
+    // 비용이 가장 낮은 후보에서 0.36 이내에 더 확실한(통째 사전 말)
+    // 후보가 있으면 그쪽을 보여줍니다.
+    // 예: 채소화면 -> 채소+하면(형태, 0.55)보다 최소화면(사전 말, 0.90)
+    val close = strong.filter { it.cost <= minCost + 0.36 + 1e-9 }
+    return close.minWithOrNull(
+        compareBy(
+            { engineTier(it.word) },
+            { it.cost },
+            { engineRank(it.word) },
+            { it.word }
+        )
+    )?.word
+}
+
+/**
+ * v2.31: 사전·빈도 목록에 있는 흔한 정상어인지 봅니다.
+ * 자동 교정과 추천 모두에서 원래 말을 지키는 데 씁니다.
+ * - 사전(koDict·OovDictionary·일반 어휘·보호 목록)에 있는 말
+ * - WordFrequency 상위 6,000개에 있는 말
+ * - 같은 말을 두 번 이은 꼴: 하루하루 (하루 in WordFrequency)
+ * - 흔한 어근: 정확 (정확히·정확한·정확하게가 WordFrequency에 있음)
+ */
+private val engineRootSuffixes = listOf(
+    "히", "게", "한", "하게", "하고", "하면", "해서", "하다", "해",
+    "은", "는", "을", "를", "이", "가", "도", "만", "에", "으로", "로",
+    "와", "과", "의", "부터", "까지", "처럼", "보다"
+)
+
+private fun isCommonKnownWord(word: String): Boolean {
+    if (word.isEmpty()) return false
+    // 맞춤법 치환표에 있는 말(할수 -> 할 수, 안되 -> 안 돼)은 보호하지 않고
+    // 기존 치환 경로가 처리하게 둡니다.
+    koReplacementMap[word]?.let { if (it != word) return false }
+    if (word in koDict || word in exactProtectedWords ||
+        word in wholeOnlyProtectedWords || word in suggestionOnlyWords ||
+        word in GeneralTypoEngine.lexicon || word in OovDictionary.words ||
+        word in userDictionary || word in commonVerbForms
+    ) {
+        return true
+    }
+    if (WordFrequency.isKnown(word)) return true
+    if (isEndingForm(word) || isCompoundEndingCandidate(word)) return true
+    // 조사·어미가 붙은 꼴: 아무에게도(아무+에게도), 오후에는(오후+에는)
+    if (engineProtectAffixed(word)) return true
+    if (word.length >= 4 && word.length % 2 == 0) {
+        val half = word.substring(0, word.length / 2)
+        if (half == word.substring(word.length / 2) &&
+            (WordFrequency.isKnown(half) || half in koDict)
+        ) {
+            return true
+        }
+    }
+    if (word.length >= 2) {
+        var knownForms = 0
+        for (suffix in engineRootSuffixes) {
+            if (WordFrequency.isKnown(word + suffix)) {
+                knownForms++
+                if (knownForms >= 2) return true
+            }
+        }
+    }
+    return false
+}
 }

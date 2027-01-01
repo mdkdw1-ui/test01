@@ -52,12 +52,16 @@ object KeyGeometry {
     }
 
     private val bottomRow: Map<String, KeyRect> = run {
-        // 아래줄 가중치 1,1,1,3,1,1,1(합 9)을 가로 8칸에 맞춥니다.
-        val unit = 8f / 9f
+        // v2.31: 아래줄 가중치(합 10)를 가로 8칸에 맞춥니다.
+        // 스페이스 왼쪽에 기본 '?' 버튼이 생기고, 오른쪽 구두점 버튼과
+        // 같은 너비로 대칭을 이룹니다. (배치: SymbolPopup.normalBottomWeights)
+        val unit = 8f / SymbolPopup.weightSum(
+            SymbolPopup.normalBottomWeights
+        )
         rects(
-            listOf("?!", "한/영", "📋", " ", ".", "🎤", "⏎"),
+            listOf("?!", "한/영", "📋", "?", " ", ".", "🎤", "⏎"),
             4f, 0f,
-            listOf(unit, unit, unit, 3f * unit, unit, unit, unit)
+            SymbolPopup.normalBottomWeights.map { it * unit }
         )
     }
 

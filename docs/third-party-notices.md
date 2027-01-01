@@ -6,7 +6,7 @@ v2.29에서 검토·채택한 오픈소스와 고지입니다. 앱 안에서는
 
 ## 채택
 
-### 1. FrequencyWords — 한국어 빈도 목록 (MIT)
+### 1. FrequencyWords — 한국어·영어 빈도 목록 (MIT)
 - 저장소: https://github.com/hermitdave/FrequencyWords
 - 라이선스: MIT License, Copyright (c) 2016 Hermit Dave
 - 사용 파일: `content/2018/ko/ko_50k.txt`
@@ -14,6 +14,11 @@ v2.29에서 검토·채택한 오픈소스와 고지입니다. 앱 안에서는
 - 앱에 담은 것: 한글 2~8음절 상위 6,000개를 빈도 순서 그대로
   `app/src/main/java/com/example/test01/WordFrequency.kt`에 넣었습니다.
   원본 파일 전체(695KB)를 넣지 않고 순위 조회에 필요한 낱말만 담았습니다.
+- v2.31 추가 — 같은 저장소의 `content/2018/en/en_50k.txt`에서 소문자
+  알파벳 2~14글자 상위 10,000개를 뽑아
+  `app/src/main/java/com/example/test01/EnglishFrequency.kt`에 넣었습니다.
+  영문 오타 후보의 빈도 순위와 이미 아는 영단어 보호 판정에 씁니다.
+  같은 `assets/licenses/FrequencyWords-MIT.txt` 라이선스가 적용됩니다.
 - 쓰는 곳 (모두 "고르는 순서"에만 쓰고 후보를 새로 만들지 않습니다):
   - `TypoCorrector.completions` — 완성 후보를 빈도 높은 말부터
   - `TypoCorrector.oovCandidates` — 비용이 같은 OOV 후보의 동점 정렬
