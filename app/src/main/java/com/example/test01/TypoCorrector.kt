@@ -16,6 +16,12 @@ private val enDict: Set<String> = setOf(
 )
 
 private val koReplacements: List<Pair<String, String>> = listOf(
+// v2.30: 2027-01-01 실제 대화 오타 — ㅡ 대신 옆 구두점 "."가
+// 찍히거나(ㅌ.ㄱ·운행시간ㅇ.ㄴ?), ㅜ 대신 ㅡ를 누른 자모(리브ㅜ),
+// 흔한 구두점/자모 치환(알려쥬)입니다.
+"ㅌ.ㄱ" to "특가", "알려쥬" to "알려줘", "해쥬" to "해줘",
+"채소화면" to "최소화면", "반역율" to "번역률",
+"샆은건" to "싶은건", "샆은" to "싶은", "샆다" to "싶다", "샆어" to "싶어",
 "한ㅂㄴ" to "한번",
 "필오ㅗ하머ㅓㄴ" to "필요하면", "전체허ㅏ머ㅓㄴ" to "전체화면", "부분화머ㅓㄴ" to "부분화면", "번어ㅓㄱ" to "번역", "허ㅏ머ㅓㄴ" to "화면", "하머ㅓㄴ" to "하면", "클리뽀드" to "클립보드", "붙어ㅓ넣기" to "붙여넣기", "고ㅗ정" to "고정", "벼루ㅗ" to "별로", "브뤄" to "블러", "운래" to "원래", "찍힐" to "찍힐", "눌리는거" to "눌리는 거", "해달라고" to "해달라고", "올라가버렸네" to "올라가 버렸네", "안물어보고" to "안 물어보고", "물어보자" to "물어보자", "추천단어" to "추천 단어", "다음단어" to "다음 단어", "맞춤법오타" to "맞춤법 오타", "단모음" to "단모음", "단자음" to "단자음", "자동수정" to "자동 수정", "자동교정" to "자동 교정", "엊ㄱ나" to "없나", "마치머ㅛ" to "마침표", "마치머표" to "마침표", "마침머" to "마침표",
 "운래" to "원래", "보여쥬" to "보여줘", "춫ㄴ" to "추천", "됬" to "됐", "됍" to "됨", "됬다" to "됐다", "됬어" to "됐어",
@@ -562,7 +568,13 @@ private val koDict: Set<String> by lazy {
         // 넣습니다. 이거·저거는 사전 부품으로 넣으면
         // 이거루다 -> 이거듣다처럼 제대로 친 말이 바뀌어
         // wholeOnlyProtectedWords에 둡니다.
-        "점", "어떤"
+        "점", "어떤",
+        // v2.30: 2027-01-01 실제 대화 오타의 목표 말입니다.
+        // 치험단 -> 체험단(ㅣ↔ㅔ 옆 모음 교환), 기즌 -> 기준
+        // (ㅡ↔ㅜ 교환), 리브ㅜ -> 리뷰(ㅡ+ㅜ -> ㅠ 합치기),
+        // ㅌ.ㄱ -> 특가(구두점 ㅡ 대체)의 후보이자 제대로 친
+        // 말 보호용입니다.
+        "체험단", "기준", "리뷰", "특가"
         // 정도는 사전 부품으로 넣으면 들릴정도 ->
         // 들리정도가 돼 exactProtectedWords에 둡니다.
     ))
@@ -639,7 +651,17 @@ private val wholeOnlyProtectedWords = setOf(
     "이거", "저거",
     // 즐겨줘는 줄여줘와 짝인 활용형입니다. 통째로 보호하지
     // 않으면 즐겨줘가·즐겨줘로가 즐겨주고로 바뀝니다.
-    "즐겨줘"
+    "즐겨줘",
+    // v2.30: ㅜ·ㅡ가 정상적으로 들어간 흔한 말이 사전에 없어
+    // 자동 교정(generalFinalCorrection 등)에 바뀌던 것을 막습니다.
+    // 2027-01-01 검사에서 가수 -> 가스, 교수 -> 기호수,
+    // 마무리 -> 만우리로 바뀌었습니다. 구축·누구·하루·모두·
+    // 수박·나무·그냥·오늘·우유·이유·자주·메뉴도 함께 보호해
+    // 어떤 경로로도 두 단어로 쪼개지거나 바뀌지 않게 합니다.
+    "가수", "교수", "마무리", "구축", "누구", "하루", "모두",
+    "수박", "나무", "그냥", "오늘", "우유", "이유", "자주", "메뉴",
+    // 2027-01-01 검사에서 일반 교정에 바뀌던 흔한 정상어입니다.
+    "정확", "정확하게", "너무나", "나누다", "이후", "하루하루", "제가", "아무"
 )
 
 // 흔한 말이지만 사전(koDict)에 넣으면 자동 교정 후보가 돼
@@ -877,11 +899,38 @@ fun correctWholeTextLocal(text: String): String {
                 token
             } else {
                 token.substring(0, lead) +
-                    correct(core, fuzzyEnglish = false) +
+                    correctTokenLocal(core) +
                     token.substring(token.length - trail)
             }
         }
     }
+}
+
+/**
+ * 전체 교정에서 토큰 하나를 기기 안에서 고칩니다.
+ * v2.30: 맞춤법 치환뿐 아니라 스페이스 자리 ㅜ·ㅡ 낱자
+ * (예: 폴더에ㅡ있긴 -> 폴더에 있긴)와 구두점 ㅡ 오타
+ * (예: 운행시간ㅇ.ㄴ? -> 운행시간은?), 빠진 ㅁ 받침을
+ * 같은 규칙으로 고칩니다. 제대로 친 토큰은 그대로 둡니다.
+ */
+private fun correctTokenLocal(core: String): String {
+    val basic = correct(core, fuzzyEnglish = false)
+    if (basic != core) return basic
+    if (core.isEmpty()) return core
+    if (isWeird(core)) {
+        val split = strayJamoSplitCorrection(core)
+        if (split != core) return split
+        val punctRepair = weirdPunctVowelRepair(core)
+        if (punctRepair != core) return punctRepair
+    }
+    val merged = mergedSpaceVowelSplitCorrection(core)
+    if (merged != core) return merged
+    val presses = HangulComposer.pressesFor(core)
+    val mieum = missingMieumBatchimCorrection(core, presses)
+    if (mieum != core) return mieum
+    val structural = structuralMergedSpaceSplit(core)
+    if (structural != core) return structural
+    return core
 }
 
 private fun composePresses(presses: List<String>): String {
@@ -1271,7 +1320,11 @@ fun correctWithPresses(
             layoutSuggestion(word)?.let { return it }
             val basic = correct(word)
             if (basic != word) return basic
+            // v2.30: 영문 인접 키 오타 추천입니다. 예: cfv -> cgv
+            englishNeighborSuggestion(word)?.let { return it }
         }
+        // v2.30: 자동 경로에서도 유일한 영문 약어 후보만 보수적으로 고칩니다.
+        englishNeighborSuggestion(word)?.let { return it }
         if (touches != null) {
             return touchNeighborCorrection(
                 word, presses, touches, korean = false
@@ -1374,9 +1427,16 @@ fun correctWithPresses(
         // 예: 어떻게ㅡ적용하먼 -> 어떻게 적용하면,
         // 이거ㅜ -> 이거. 먼저 보지 않으면 뒤쪽 후보 계산이
         // 어떻겧적용하먼·익수 같은 엉뚱한 후보를 냅니다.
-        if (final && isWeird(word)) {
+        // v2.30: 추천 줄에서도 스페이스 오타·구두점 오타를 보여줍니다.
+        // 입력 중(final=false)에도 이미 지나간 자리의 낱자는 다음 키와
+        // 합쳐지지 않으므로 나눠도 안전합니다.
+        if (isWeird(word)) {
             val split = strayJamoSplitCorrection(word)
             if (split != word) return split
+            val punctRepair = weirdPunctVowelRepair(word)
+            if (punctRepair != word) return punctRepair
+        }
+        if (final && isWeird(word)) {
             val trimmed = trailingJamoTrimmed(normalizeJamo(word))
             if (trimmed != null &&
                 (trimmed in koDict ||
@@ -1432,8 +1492,27 @@ fun correctWithPresses(
             if (touchFixed != word) return touchFixed
         }
         // OOV 근사 검색 후보도 추천 줄에만 보여줍니다.
+        // v2.30: 사전에 없는 말도 띄어 쓰는 후보와 빠진 ㅁ 받침 후보를
+        // 먼저 보여줍니다. 예: 좀저누백석 -> 좀전 백석, 거색해서 -> 검색해서
+        val mergedSuggestion = mergedSpaceVowelSplitCorrection(word)
+        if (mergedSuggestion != word) return mergedSuggestion
+        val mieumSuggestion = missingMieumBatchimCorrection(word, presses)
+        if (mieumSuggestion != word) return mieumSuggestion
         oovSuggestion(word, presses, touches)?.let { return it }
         riStem(word)?.let { return it }
+        val structuralSuggestion = structuralMergedSpaceSplit(word)
+        if (structuralSuggestion != word) {
+            // 일반 교정으로 고칠 수 있는 말이면 그쪽을 먼저 보여줍니다.
+            // 예: 아려주거나 -> 알려주거나 (아렺 거나가 아니라)
+            val generalSuggestion = generalFinalCorrection(
+                word, presses, System.currentTimeMillis() + 15
+            )
+            return if (generalSuggestion != word) {
+                generalSuggestion
+            } else {
+                structuralSuggestion
+            }
+        }
     } else if (isWeird(word)) {
         // 확정 순간에만, 낱자 하나가 두 말 사이에 낀 경우를
         // 낱자 다시 합치기보다 먼저 봅니다. 예: 확인ㅡ수정
@@ -1454,6 +1533,12 @@ fun correctWithPresses(
         // 추천 줄에서 골라야만 바뀝니다.
         koReplacementMap[word]?.let { right ->
             if (!isWeird(right)) return right
+        }
+        // v2.30: ㅡ 키 대신 옆 구두점 "."가 찍힌 입력을 ㅡ로 되돌립니다.
+        // 예: 운행시간ㅇ.ㄴ? -> 운행시간은? (ㅌ.ㄱ -> 특가는 위 치환)
+        if (final) {
+            val punctRepair = weirdPunctVowelRepair(word)
+            if (punctRepair != word) return punctRepair
         }
         // 확정 순간에만, 맨 앞 낱자 자음이 앞 음절 받침으로
         // 남고 그 앞 음절이 통째로 빠진 경우를 봅니다.
@@ -1939,6 +2024,10 @@ fun correctWithPresses(
             if (deletion != word) return deletion
             val swapDeletion = vowelSwapDeletionCorrection(word, presses)
             if (swapDeletion != word) return swapDeletion
+            // v2.30: 빠진 받침 ㅁ을 끼워 넣습니다. 예: 거색해서 -> 검색해서
+            // (옆 모음 교환+일반 교정 조합이 먼저 돌면 가서해서로 바뀝니다)
+            val mieumFirst = missingMieumBatchimCorrection(word, presses)
+            if (mieumFirst != word) return mieumFirst
         }
         // 옆 모음 교환 + 일반 교정 조합은 targeted 교정(낱자 섞임,
         // 쌍자음 재해석, 빠진 모음) 뒤에 봅니다. 먼저 돌리면
@@ -2002,10 +2091,18 @@ fun correctWithPresses(
             // 기존 교정이 먼저인 까닭은 서며우불일치 -> 서명불일치,
             // 여해으동영상 -> 여행동영상처럼 띄어쓰기가 아니라
             // ㅜ·ㅡ가 더 눌린 경우가 더 흔하기 때문입니다.
+            // v2.30: 빠진 받침 ㅁ 끼워 넣기. 예: 거색해서 -> 검색해서
+            // (일반 교정이 먼저 돌면 가서해서로 잘못 바뀝니다)
+            val missingMieum = missingMieumBatchimCorrection(word, presses)
+            if (missingMieum != word) return missingMieum
             val mergedSpace = mergedSpaceVowelSplitCorrection(word)
             if (mergedSpace != word) return mergedSpace
             val general = generalFinalCorrection(word, presses, deadline)
             if (general != word) return general
+            // v2.30: 일반 교정이 찾지 못한 때에만 사전에 없는 앞뒤 말도
+            // 구조로 스페이스 오타를 나눕니다. 예: 좀저누백석 -> 좀전 백석
+            val structuralMerged = structuralMergedSpaceSplit(word)
+            if (structuralMerged != word) return structuralMerged
             // 일반 교정 후보가 없을 때만 끝 낱자를 떼어 냅니다.
             // 예: 사전에 없는 말 뒤에 낱자가 붙은 경우
             trailingJamoTrimmed(normalizeJamo(word))?.let { return it }
@@ -2034,6 +2131,71 @@ fun correctWithPresses(
         }
     }
     return if (best != null && bestScore >= 5) best else word
+}
+
+/** v2.30: 모든 글자가 조합된 한글 음절인지 봅니다. (낱자·영문·숫자·구두점 불허) */
+private fun isPureHangul(text: String): Boolean =
+    text.isNotEmpty() && text.all { it.code in 0xAC00..0xD7A3 }
+
+/**
+ * v2.30: 낱자가 섞인 입력에서 ㅡ 키 대신 옆에 있는 구두점 "."가
+ * 찍힌 것을 ㅡ로 되돌립니다. 예: 운행시간ㅇ.ㄴ? -> 운행시간은?,
+ * ㅇ.ㄴ -> 은. 구두점이 섞인 깨진 입력에만 쓰고, 정상 문장은
+ * 건드리지 않습니다. 정확한 약어(ㅌ.ㄱ -> 특가)는 koReplacements가
+ * 먼저 처리합니다.
+ */
+private fun weirdPunctVowelRepair(word: String): String {
+    if (!word.contains('.')) return word
+    if (!isWeird(word)) return word
+    val replaced = word.replace('.', 'ㅡ')
+    val normalized = normalizeJamo(replaced)
+    if (normalized != word && !isWeird(normalized)) return normalized
+    return word
+}
+
+/**
+ * v2.30: 받침 ㅁ이 빠진 입력을 고칩니다. 예: 거색해서 -> 검색해서
+ * (ㅓ 다음 ㅅ 자리에 ㅁ이 더 있어야 하는데 빠짐).
+ *
+ * 모음 뒤 자음 자리에 ㅁ을 하나 끼워 넣은 후보가 사전 말·
+ * 활용형·조사 형태로 인정되고 하나로 좁혀질 때만 바꿉니다.
+ * 제대로 친 말은 앞에서 이미 걸러지고, 후보가 둘 이상이면
+ * 원래 입력을 둡니다.
+ */
+private fun missingMieumBatchimCorrection(
+    word: String,
+    presses: List<String>
+): String {
+    if (word.length < 2 || isWeird(word)) return word
+    if (isRecognizedWord(word)) return word
+    if (presses.size !in 4..16) return word
+    if (presses.any {
+            it.length != 1 || it[0].code !in 0x3131..0x3163
+        }
+    ) {
+        return word
+    }
+    val found = mutableSetOf<String>()
+    for (i in 1 until presses.size) {
+        // 모음 뒤에 오는 자음 자리(받침이 되어야 할 자리)만 봅니다.
+        if (!HangulComposer.isConsonant(presses[i][0])) continue
+        if (!HangulComposer.isVowel(presses[i - 1][0])) continue
+        val candidatePresses = presses.toMutableList().apply { add(i, "ㅁ") }
+        val candidate = composePresses(candidatePresses)
+        if (candidate != word &&
+            candidate.length == word.length &&
+            !isWeird(candidate) &&
+            (isStronglyRecognized(candidate) ||
+                hasCorrectParticleForm(candidate) ||
+                isEndingForm(candidate) ||
+                isCompoundEndingCandidate(candidate) ||
+                candidate in wholeOnlyProtectedWords)
+        ) {
+            found.add(candidate)
+            if (found.size > 1) return word
+        }
+    }
+    return if (found.size == 1) found.first() else word
 }
 
 /**
@@ -2102,6 +2264,25 @@ private fun strayJamoSplitCorrection(word: String): String {
     // 스페이스 바로 위 ㅜ·ㅡ와 두 번 눌러 합쳐진 ㅠ·ㅢ,
     // 백스페이스 근처 ㅣ 등이 낱자로 낀 경우를 봅니다.
     val spaceVowels = setOf("ㅜ", "ㅡ", "ㅠ", "ㅢ")
+    // v2.30: 2027-01-01 실제 대화 오타 — 리브ㅜ -> 리뷰처럼
+    // ㅡ로 끝나는 음절 뒤에 ㅜ가 홀로 붙어 ㅠ를 치려던 경우입니다.
+    // 홀로 남은 ㅜ를 ㅠ로 합친 말이 사전에 있을 때만 바꿉니다.
+    if (strayIndexes.size == 1 && word.last() == 'ㅜ' &&
+        word.length >= 2 && word.dropLast(1).last().code in 0xAC00..0xD7A3
+    ) {
+        val prev = HangulComposer.decompose(word[word.length - 2])
+        if (prev != null && prev.second == "ㅡ" && prev.third.isEmpty()) {
+            val merged = HangulComposer.compose(prev.first, "ㅠ")
+            val candidate = word.dropLast(2) + merged
+            if (!isWeird(candidate) &&
+                (candidate in koDict || isStronglyRecognized(candidate) ||
+                    isEndingForm(candidate))
+            ) {
+                return candidate
+            }
+        }
+    }
+    // 스페이스바 위 ㅜ·ㅡ·ㅠ·ㅢ 낱자가 두 말 사이에 낀 경우를 봅니다.
     for (index in strayIndexes) {
         if (word[index].toString() !in spaceVowels) continue
         val left = word.substring(0, index)
@@ -2110,7 +2291,14 @@ private fun strayJamoSplitCorrection(word: String): String {
         // 자판 좌표와 어긋나는 낱자(ㅣ·ㅏ·ㅔ·ㅐ·ㅗ 등)는 위
         // 스페이스 근처 모음이 아니므로 여기서 나누지 않습니다.
         if (right.length == 1) {
-            if (!isWeird(left) && sideOk(left) && sideOk(right)) {
+            // v2.30: 한 글자 오른쪽 말(중·한·내)도 사전에 없으면
+            // 나누지 못했습니다. 왼쪽 말이 인정되고 오른쪽이 홀
+            // 글자 한글이면 스페이스 오타로 보고 나눕니다.
+            // 예: 업로드ㅜ중 -> 업로드 중, 간단하게ㅜ한 -> 간단하게 한
+            if (!isWeird(left) &&
+                (sideOk(left) || isPureHangul(left)) &&
+                (sideOk(right) || isPureHangul(right))
+            ) {
                 return "$left $right"
             }
             continue
@@ -2126,14 +2314,16 @@ private fun strayJamoSplitCorrection(word: String): String {
         } else {
             correctStrayPartCorrection(left)
         }
-        if (!leftSideOk && !leftMixed && correctedLeft == left) {
-            continue
-        }
         val rightSideOk = !isWeird(right) && sideOk(right)
         val correctedRight = if (rightSideOk) {
             right
         } else {
             correctStrayPartCorrection(right)
+        }
+        if (!leftSideOk && !leftMixed && correctedLeft == left &&
+            !isPureHangul(left)
+        ) {
+            continue
         }
         if (rightSideOk || correctedRight != right) {
             return "$correctedLeft $correctedRight"
@@ -2143,6 +2333,16 @@ private fun strayJamoSplitCorrection(word: String): String {
         // 예: 나한테ㅡ들릴랑말랑
         if (leftSideOk && !isWeird(right)) {
             return "$left $right"
+        }
+        // v2.30: 앞뒤가 사전에 없는 말이어도 둘 다 정상 한글이면
+        // 스페이스바 위 ㅜ·ㅡ가 스페이스 대신 찍힌 것으로 보고
+        // 나눕니다. 예: 자세히ㅜ안내, 비공개ㅜ업로드,
+        // 땡겨서ㅜ내리기, 거색해서ㅜ정확하게(앞말 교정 포함),
+        // 영화ㅜ젬ㄱ은(뒷말 교정 포함).
+        if (isPureHangul(left) && isPureHangul(right) &&
+            (left.length >= 2 || right.length >= 2)
+        ) {
+            return "$correctedLeft $correctedRight"
         }
     }
     if (strayIndexes.size == 1 &&
@@ -2240,7 +2440,9 @@ private fun mergedSpaceVowelSplitCorrection(word: String): String {
                     prev.first, prev.second, next.first
                 )
                 val left = word.substring(0, i - 1) + restored
-                if (!isWeird(left) && sideOk(left)) {
+                // 앞말이 한 글자면 하루하루 -> 할 하루처럼 제대로 친
+                // 말이 나뉠 수 있어 양쪽이 두 글자 이상일 때만 나눕니다.
+                if (!isWeird(left) && left.length >= 2 && sideOk(left)) {
                     found.add("$left $right")
                     if (found.size > 1) return word
                 }
@@ -2261,6 +2463,51 @@ private fun mergedSpaceVowelSplitCorrection(word: String): String {
                 if (found.size > 1) return word
             }
         }
+    }
+    return if (found.size == 1) found.first() else word
+}
+
+/**
+ * v2.30: 사전에 없는 앞뒤 말도 구조가 분명한 스페이스 오타를 나눕니다.
+ * 예: 좀저누백석(좀전 + 스페이스 ㅜ + 백석) -> 좀전 백석.
+ *
+ * 앞 음절에 받침이 없고, 다음 음절이 받침 없이 ㅜ·ㅡ·ㅠ·ㅢ로
+ * 끝나는 모양만 봅니다. 받침을 앞 음절로 되돌리고 양쪽이 모두
+ * 두 글자 이상인 정상 한글 음절일 때만 나눕니다. 나누다·하루가처럼
+ * 양쪽이 짧은 정상 단어가 분해되는 것을 막기 위한 조건이고,
+ * 한국어 빈도 목록에 있는 말은 제대로 친 말로 보고 건드리지 않습니다.
+ * 일반 교정이 먼저 돌고, 고칠 수 있는 말이면 그 결과를 존중하기 위해
+ * 이 함수는 일반 교정이 아무 후보도 찾지 못했을 때만 부릅니다.
+ */
+private fun structuralMergedSpaceSplit(word: String): String {
+    if (word.length < 4 || isWeird(word)) return word
+    if (word in koDict || word in exactProtectedWords ||
+        word in wholeOnlyProtectedWords || isEndingForm(word) ||
+        isSegmentedDictWord(word) || isParticleSegmentedWord(word) ||
+        isNeunjiDeunjiForm(word) || isRiEndingForm(word) ||
+        WordFrequency.isKnown(word)
+    ) {
+        return word
+    }
+    val spaceVowels = setOf("ㅜ", "ㅡ", "ㅠ", "ㅢ")
+    val found = mutableSetOf<String>()
+    for (i in 1 until word.length) {
+        val next = HangulComposer.decompose(word[i]) ?: continue
+        if (next.third.isNotEmpty()) continue
+        if (next.second !in spaceVowels) continue
+        val prev = HangulComposer.decompose(word[i - 1]) ?: continue
+        if (prev.third.isNotEmpty()) continue
+        if (!HangulComposer.canBeJongseong(next.first[0])) continue
+        val right = word.substring(i + 1)
+        if (isWeird(right)) continue
+        val restored = HangulComposer.compose(
+            prev.first, prev.second, next.first
+        )
+        val left = word.substring(0, i - 1) + restored
+        if (!isPureHangul(left) || !isPureHangul(right)) continue
+        if (left.length < 2 || right.length < 2) continue
+        found.add("$left $right")
+        if (found.size > 1) return word
     }
     return if (found.size == 1) found.first() else word
 }
@@ -2312,6 +2559,18 @@ private fun correctStrayPartCorrection(
     ) {
         return part
     }
+    // v2.30: 구두점이 섞인 자모 입력이나 흔한 구두점 오타는
+    // 사전 교정보다 먼저 정확한 치환을 적용합니다.
+    // 예: 알려쥬 -> 알려줘, ㅌ.ㄱ -> 특가
+    koReplacementMap[part]?.let { right ->
+        if (right != part && !right.contains(' ') && !isWeird(right)) {
+            return right
+        }
+    }
+    if (part.contains('.') && isWeird(part)) {
+        val repaired = weirdPunctVowelRepair(part)
+        if (repaired != part) return repaired
+    }
     val presses = pressesForStrayPart(part)
     if (presses.size > 24) return part
     if (presses.any {
@@ -2346,6 +2605,12 @@ private fun correctStrayPartCorrection(
     ) {
         return inserted
     }
+    // v2.30: 빠진 받침 ㅁ을 끼워 넣습니다. 예: 거색해서 -> 검색해서
+    val mieum = missingMieumBatchimCorrection(part, presses)
+    if (mieum != part) return mieum
+    // 빠진 ㅇ 받침을 끼워 넣습니다. 예: 자도으로 -> 자동으로
+    val ieung = missingIeungBatchimCorrection(part, presses)
+    if (ieung != part) return ieung
     val displaced = displacedNieunBatchimCorrection(part, presses)
     if (displaced != part) return displaced
     val substituted =
@@ -3740,6 +4005,23 @@ private fun isCompoundEndingCandidate(candidate: String): Boolean {
  */
 private fun isWholeOnlyParticleForm(word: String): Boolean {
     if (word.length < 3 || isWeird(word)) return false
+    // v2.30: 두 글자 이상 조사(에게·에서·으로…)와 거기에 도·만이
+    // 붙은 꼴도 보호합니다. 예: 모두에게, 아무에게도, 이후에도
+    val multiParticles = listOf(
+        "에게도", "에게만", "에게", "한테도", "한테", "에서도", "에서만",
+        "에서", "으로도", "으로", "부터는", "부터", "까지는", "까지",
+        "처럼은", "처럼", "보다는", "보다", "에도", "에만"
+    )
+    for (suffix in multiParticles) {
+        if (!word.endsWith(suffix)) continue
+        val stem = word.dropLast(suffix.length)
+        if (stem.length >= 2 &&
+            (stem in koDict || stem in exactProtectedWords ||
+                stem in wholeOnlyProtectedWords || isSegmentedDictWord(stem))
+        ) {
+            return true
+        }
+    }
     if (word.takeLast(1) !in particles) return false
     return word.dropLast(1) in wholeOnlyProtectedWords
 }
@@ -5245,6 +5527,62 @@ fun layoutSuggestion(word: String): String? {
         return if (converted.lowercase() in enDict) converted else null
     }
     return null
+}
+
+/**
+ * v2.30: 영문 약어·브랜드 이름의 QWERTY 인접 키 오타를 추천합니다.
+ * cfv -> cgv (f와 g가 나란히 붙음), githib -> github, dowbload -> download처럼
+ * 한 자리만 옆 키로 잘못 눌러 이미 아는 영문 이름이 하나로 좁혀질 때만
+ * 돌려줍니다. 일반 영단어 오교정은 하지 않습니다.
+ */
+private val enNeighborWords: Set<String> = setOf(
+    "cgv", "github", "youtube", "google", "naver", "kakao", "gmail",
+    "download", "upload", "update", "iphone", "galaxy", "tesla",
+    "chrome", "windows", "notion", "slack"
+)
+
+private val qwertyRows = listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
+
+private fun enKeyboardNeighbors(ch: Char): List<Char> {
+    var row = -1
+    var col = -1
+    for (r in qwertyRows.indices) {
+        val c = qwertyRows[r].indexOf(ch)
+        if (c >= 0) {
+            row = r
+            col = c
+            break
+        }
+    }
+    if (row < 0) return emptyList()
+    val out = ArrayList<Char>(6)
+    for (r in maxOf(0, row - 1)..minOf(qwertyRows.lastIndex, row + 1)) {
+        val line = qwertyRows[r]
+        for (c in col - 1..col + 1) {
+            if (r == row && c == col) continue
+            if (c in line.indices) out.add(line[c])
+        }
+    }
+    return out
+}
+
+private fun englishNeighborSuggestion(word: String): String? {
+    if (word.length < 2 || word.length > 16) return null
+    if (!word.all { it in 'a'..'z' }) return null
+    if (word in enNeighborWords) return null
+    if (word in enDict) return null
+    if (CorrectionGuard.isBlocked(word)) return null
+    val found = LinkedHashSet<String>()
+    for (i in word.indices) {
+        for (neighbor in enKeyboardNeighbors(word[i])) {
+            val candidate = word.substring(0, i) + neighbor +
+                word.substring(i + 1)
+            if (candidate != word && candidate in enNeighborWords) {
+                found.add(candidate)
+            }
+        }
+    }
+    return if (found.size == 1) found.first() else null
 }
 
 /** 제대로 친 말로 인정하는지 봅니다. (OOV 판별 앞단) */
